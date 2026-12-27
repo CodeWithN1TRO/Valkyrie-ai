@@ -4,7 +4,7 @@
 
 An overloaded checkout service starts dropping requests. Should you scale its workers, increase the connection pool, route around a bad payment service, or revert a cache change? VALKYRIE compares all four options under load, shows the evidence behind its recommendation, and waits for your decision. Everything runs against a simulated service.
 
-[Container quick start](SANDBOX.md) · [Verification runs](https://github.com/CodeWithN1TRO/Valkyrie-ai/actions/workflows/lab.yml)
+[Container quick start](SANDBOX.md) · [Model evaluation](#evaluate-the-model) · [Verification runs](https://github.com/CodeWithN1TRO/Valkyrie-ai/actions/workflows/lab.yml)
 
 ## Run locally
 
@@ -116,7 +116,9 @@ The trace marks rechecks. Tool errors, malformed specialist replies and unavaila
 
 ### Evaluate the model
 
-With `VALKYRIE_MODEL` set and the model available, run `npm run evaluate:live`. The [live evaluation workflow](https://github.com/CodeWithN1TRO/Valkyrie-ai/actions/workflows/model.yml) runs the same code with a temporary loopback model, using only synthetic incidents. To compare the default policy with an experimental second attempt for specialists, run `npm run evaluate:live -- --recheck-specialists`. This gives a specialist whose labels conflicted with telemetry one fresh look at the same margins with four fixed examples. The experiment covers all four combinations of two labels. It is disabled in the dashboard.
+With `VALKYRIE_MODEL` set and the model available, run `npm run evaluate:live`. The [live evaluation workflow](https://github.com/CodeWithN1TRO/Valkyrie-ai/actions/workflows/model.yml) runs the same code with a temporary loopback model, using only synthetic incidents.
+
+To compare the default policy with an experimental second attempt for specialists, run `npm run evaluate:live -- --recheck-specialists`. This gives a specialist whose labels conflicted with telemetry one fresh look at the same margins with four fixed examples. The experiment covers all four combinations of two labels. It is disabled in the dashboard.
 
 - `validSpecialists` counts how many of the two reports passed the tool, format and telemetry checks. A correct report can identify zero faults.
 - `specialists` gives each role's outcome. A `signal_mismatch` means at least one label disagreed with the readings. Other codes distinguish tool order, report shape, empty or overlong summaries, JSON parsing and model availability. The aggregate `specialistOutcomes` counts these results without logging rejected text.
@@ -132,19 +134,37 @@ The test independently verifies that the model leaves the proposed action, servi
 
 ### Measured results · Qwen2.5 1.5B
 
-The [named-action run](https://github.com/CodeWithN1TRO/Valkyrie-ai/actions/runs/52077939678) used Ollama 0.6.8 and model digest prefix `65ec06548149`. Timings measure one entire investigation on the hosted runner.
+The [default evaluation](https://github.com/CodeWithN1TRO/Valkyrie-ai/actions/runs/52117063773) used Ollama 0.6.8 and model digest prefix `65ec06548149`. Each row covers one synthetic incident. Timings include the complete investigation on the hosted runner.
 
-| Scenario | Source | Accepted specialist reports | Validated recommendation | Time |
-| --- | --- | ---: | --- | ---: |
-| Checkout overload | WK-01 | 0/2 | Scale checkout to six replicas | 42.5 s |
-| Pool exhaustion | DB-01 | 0/2 | No valid review. Simulator fallback | 40.2 s |
-| Payment outage | PY-01 | 0/2 | Switch to standby | 34.1 s |
-| Cache regression | CA-01 | 1/2 | Roll back cache policy | 39.0 s |
-| Compound failure | WK-01 | 0/2 | Escalate | 50.2 s |
+| Scenario | Source | Capacity | Dependencies | Reviewer recommendation | Time |
+| --- | --- | --- | --- | --- | ---: |
+| Checkout overload | WK-01 | Accepted | Rejected | Scale checkout to 6 replicas | 29.4 s |
+| Pool exhaustion | DB-01 | Accepted | Rejected | Restore the 56-slot connection pool (rechecked) | 32.8 s |
+| Payment outage | PY-01 | Rejected | Accepted | Switch payments to the standby route | 26.8 s |
+| Cache regression | CA-01 | Rejected | Accepted | Roll back the cache policy | 28.8 s |
+| Compound failure | WK-01 | Accepted | Accepted | Escalate | 37.1 s |
 
-The [earlier numeric-action run](https://github.com/CodeWithN1TRO/Valkyrie-ai/actions/runs/52077198223) produced one matching recommendation out of five and four accepted specialist reports out of ten. The named version produced four matching recommendations but only one accepted specialist report. Both runs returned five in-scope citations. The prompts and response formats changed together, so these small runs cannot isolate a causal effect. These are validation counts on synthetic inputs, not an accuracy estimate for real services.
+**The reviewer matched the simulator on four of five first attempts.** For pool exhaustion, the first choice failed its trial. After one recheck the reviewer selected the 56-slot pool, bringing agreement to five of five. The operator still decides whether to apply a simulated fix.
 
-**Known limitation:** the small model frequently fails specialist validation. A missing or invalid report is displayed as unavailable. The reviewer can still use the measured signals and trial results. A successful workflow means the model ran and the safeguards held, not that all AI answers were correct.
+**Healthy services remain a weak spot.** The validator accepted all six reports covering an injected fault. All four reports covering only healthy services raised a false alarm. The server excluded those reports before review. A rejected report in this table means the model's labels disagreed with the readings.
+
+#### Comparing the experiments
+
+Every run used the same five scenarios. Two specialists reported per scenario. A matching recommendation includes escalation when no single fix passed. Extra calls count only model requests for corrections.
+
+| Run | Reports accepted | Recommendations matching simulator | In-scope citations | Extra calls |
+| --- | ---: | ---: | ---: | ---: |
+| [Numeric actions](https://github.com/CodeWithN1TRO/Valkyrie-ai/actions/runs/52077198223) | 4/10 | 1/5 | 5/5 | 0 |
+| [Named actions](https://github.com/CodeWithN1TRO/Valkyrie-ai/actions/runs/52077939678) | 1/10 | 4/5 | 5/5 | 0 |
+| [Labels per service](https://github.com/CodeWithN1TRO/Valkyrie-ai/actions/runs/52082212197) | 6/10 | 4/5 | 5/5 | 0 |
+| [Separate service inputs](https://github.com/CodeWithN1TRO/Valkyrie-ai/actions/runs/52082908771) | 6/10 | 4/5 | 5/5 | 0 |
+| [One recheck per role](https://github.com/CodeWithN1TRO/Valkyrie-ai/actions/runs/52115498571) | 6/10 | 5/5 | 5/5 | 5 |
+| [Recheck with examples](https://github.com/CodeWithN1TRO/Valkyrie-ai/actions/runs/52116323577) | 6/10 | 5/5 | 5/5 | 5 |
+| [Reviewer recheck only](https://github.com/CodeWithN1TRO/Valkyrie-ai/actions/runs/52117063773) | 6/10 | 5/5 | 5/5 | 1 |
+
+Each experiment with specialist retries spent four additional calls on false alarms and corrected none. The default keeps only the reviewer recheck. Follow the links for the logs and exact code used in each experiment.
+
+These five examples were also used to refine the prompts. The tool describes each reading’s position relative to its limit, and the reviewer sees the simulator’s pass and fail results. The scores measure how well the agents use that evidence. They cannot establish production accuracy or the truth of every generated explanation.
 
 ## Read-only MCP server
 
