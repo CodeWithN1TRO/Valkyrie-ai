@@ -1,6 +1,6 @@
 'use strict';
 const kb=require('./knowledge');
-const {actions,faults}=require('./engine');
+const {actions}=require('./engine');
 
 const schema = properties=>({
   type:'object',additionalProperties:false,properties,required:Object.keys(properties)
@@ -11,21 +11,22 @@ const choices=values=>({type:'string',enum:values});
 // Ollama constrains syntax. Independent server checks in agents.js and
 // investigation.js still decide whether a finding or action is admissible.
 function responseFormat(messages,role) {
-  const turns=(messages.length-2)/2;
   if (role==='Review') {
     const used=new Set(messages.filter(m=>m.role==='assistant').map(m=>JSON.parse(m.content).tool));
     const missing=['signals','stress'].filter(k=>!used.has(k));
     if (missing.length) return schema({tool:choices(missing)});
     return schema({tool:choices(['report']),action:choices([...actions,'Escalate']),summary:text});
   }
-  if (role==='Capacity' || role==='Dependencies') {
-    if (!turns) return schema({tool:choices(['measure'])});
-    if (turns===1 && JSON.parse(messages.at(-1).content).evidence.some(x=>x.observed>x.threshold))
-      return schema({tool:choices(['simulate'])});
-    const options=role==='Capacity'?faults.slice(0,2):faults.slice(2);
-    return schema({tool:choices(['diagnosis']),finding:choices(['Normal',...options,'Both']),summary:text});
-  }
   return 'json';
+}
+
+function specialistFormat(tool,readings) {
+  const fields={tool:choices([tool])};
+  if (tool==='diagnosis') {
+    for (const {service} of readings) fields[service]=choices(['normal','high']);
+    fields.summary=text;
+  }
+  return schema(fields);
 }
 
 async function research(run,ask) {
@@ -60,4 +61,4 @@ function dossier(run) {
       ({action:actions[action],status,latency,errors}))
   };
 }
-module.exports={responseFormat,research,dossier};
+module.exports={responseFormat,specialistFormat,research,dossier};

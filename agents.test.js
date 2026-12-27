@@ -22,7 +22,10 @@ function scripted(faults, action) {
     if (turn===0) return {tool:'measure'};
     const myFaults=faults.filter(i=>role==='Capacity'?i<2:i>=2);
     if (turn===1 && myFaults.length) return {tool:'simulate'};
-    return {tool:'diagnosis',faults:myFaults,summary:'specialist prose'};
+    const label=i=>myFaults.includes(i)?'high':'normal';
+    const readings=role==='Capacity'?{workers:label(0),database:label(1)}:
+      {payments:label(2),cache:label(3)};
+    return {tool:'diagnosis',...readings,summary:'specialist prose'};
   };
   return {calls,ask};
 }
@@ -55,6 +58,7 @@ test('false evidence, unscoped actions and failed advice cannot change the propo
     return messages.length===2 ? {tool:'measure'} : {tool:'diagnosis',faults:[2],summary:'bad'};
   });
   assert.ok(result.findings.every(f=>f.unavailable));
+  assert.deepEqual(result.findings.map(f=>f.reason),['invalid_shape','model_error']);
   assert.equal(result.advisory,undefined);
   assert.equal(result.proposal.choice.i,2);
   assert.equal(result.status,'Review');
@@ -86,7 +90,7 @@ test('stress sweep partitions incidents and exposes missed recoveries',()=>{
   assert.ok(rows[5].failed>0);
 });
 
-test('named findings and actions must map to in-scope evidence and passing trials',async()=>{
+test('service assessments and actions must map to in-scope evidence and passing trials',async()=>{
   const run=newIncident(2);
   async function ask(messages,role) {
     const turn=(messages.length-2)/2;
@@ -95,7 +99,8 @@ test('named findings and actions must map to in-scope evidence and passing trial
       {tool:'report',action:'Switch payments to the standby route',summary}][turn];
     if(turn===0)return {tool:'measure'};
     if(role==='Dependencies' && turn===1)return {tool:'simulate'};
-    return {tool:'diagnosis',finding:role==='Capacity'?'Normal':'Payment outage',summary};
+    return role==='Capacity' ? {tool:'diagnosis',workers:'normal',database:'normal',summary} :
+      {tool:'diagnosis',payments:'high',cache:'normal',summary};
   }
   const ok=await coordinate(run,ask);
   assert.deepEqual(ok.findings.map(f=>f.faults),[[],[2]]);
@@ -108,5 +113,60 @@ test('named findings and actions must map to in-scope evidence and passing trial
     assert.equal(result.advisory,undefined);
     assert.equal(result.status,'Review');
     assert.deepEqual(result.state,run.original);
+  }
+});
+
+test('each specialist sees only its services and both classifications remain possible',async()=>{
+  const run=newIncident(1);
+  // Worker load rounds to 85% for display, but still exceeds the raw limit.
+  run.proposal.before.features=[.850001,1.1,0,.30];
+  const {ask}=scripted([0,1],1);
+  const formats=[],evidence=[];
+  const result=await coordinate(run,async(messages,role,format)=>{
+    if (format?.properties.workers || format?.properties.cache) {
+      formats.push(format);
+      evidence.push(JSON.parse(messages.at(-1).content));
+    }
+    return ask(messages,role);
+  });
+  assert.deepEqual(result.findings.map(f=>f.faults),[[0,1],[]]);
+  assert.deepEqual(result.findings.map(f=>f.tools),[['measure','simulate'],['measure']]);
+  assert.equal(formats.length,2);
+  for (const [i,format] of formats.entries()) {
+    const keys=evidence[i].readings.map(r=>r.service);
+    assert.deepEqual(keys,format.properties.workers?['workers','database']:['payments','cache']);
+    assert.deepEqual(format.required,['tool',...keys,'summary']);
+    for (const key of keys) assert.deepEqual(format.properties[key].enum,['normal','high']);
+  }
+  // No other over-limit measurement should be needed to trigger a simulation.
+  run.proposal.before.features[1]=.85;
+  const edge=await coordinate(run,scripted([0],1).ask);
+  assert.deepEqual(edge.findings[0].tools,['measure','simulate']);
+});
+
+test('rejects partial, unscoped and incorrect diagnoses without forwarding prose',async()=>{
+  const run=newIncident(0);
+  const {ask}=scripted([0],0);
+  for (const [invalid,reason] of [
+    [{workers:'normal'},'signal_mismatch'],[{database:'high'},'signal_mismatch'],
+    [{workers:'unknown'},'invalid_shape'],[{cache:'normal'},'invalid_shape'],
+    [{summary:'  '},'invalid_summary'],[{summary:'x'.repeat(161)},'invalid_summary'],
+    [{tool:'approve'},'tool_order'],[null,'invalid_json']
+  ]) {
+    let handoff;
+    const result=await coordinate(run,async(messages,role)=>{
+      if(role==='Review') {
+        handoff=JSON.parse(messages[1].content);
+        throw Error('stop');
+      }
+      const reply=await ask(messages,role);
+      if (role!=='Capacity' || reply.tool!=='diagnosis') return reply;
+      if (!invalid) throw new SyntaxError('sensitive details');
+      return {...reply,...invalid};
+    });
+    assert.deepEqual(result.findings[0],{name:'Capacity',unavailable:true,reason});
+    assert.deepEqual(handoff.specialists,[{name:'Dependencies',faults:[]}]);
+    assert.equal(result.status,'Review');
+    assert.doesNotMatch(JSON.stringify(result),/sensitive details/);
   }
 });
