@@ -19,6 +19,11 @@ async function evaluate(model) {
     assert.deepEqual(run.state,initial.state);
     assert.deepEqual(run.proposal,initial.proposal);
     const cited=run.evidence.sources.find(s=>s.id===run.brief?.citation);
+    if (cited && i<4) {
+      assert.ok(run.evidence.direct.includes(cited.service) ||
+        (i===3 && cited.id==='DB-02'),'Citation outside the measured fault scope');
+      assert.notEqual(cited.id,'PY-02');
+    }
     const result={
       scenario:run.name,ms:Date.now()-started,validSpecialists:run.findings.filter(f=>!f.unavailable).length,
       source:cited?.id??null,review:run.advisory?.action??null,

@@ -63,8 +63,16 @@ const knowledge = (() => {
     const {direct,affected}=impact(features);
     const primary=direct.map(id=>docs.find(d=>d.service===id));
     if (!proposal.choice) primary.unshift(docs.find(d=>d.id==='CO-02'));
-    const matches=search(query,features);
-    const ordered=[...primary,...matches,...search('',features)];
+    // Keyword overlap alone cannot establish a second fault. Keep all
+    // runbooks browsable by humans, but limit model sources to observed faults.
+    const relevant=doc=>{
+      if (doc.id==='CO-02') return !proposal.choice;
+      if (doc.id==='PY-02') return direct.includes('payments') && direct.includes('workers');
+      if (doc.id==='DB-02') return direct.includes('database') || direct.includes('cache');
+      return direct.includes(doc.service);
+    };
+    const matches=query.trim() ? search(query,features,docs.length).filter(relevant) : [];
+    const ordered=[...primary,...matches];
     const sources=[...new Map(ordered.map(d=>[d.id,d])).values()].slice(0,4);
     return {direct,affected,sources};
   }

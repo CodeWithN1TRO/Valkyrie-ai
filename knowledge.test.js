@@ -66,3 +66,15 @@ test('retrieval rejects invented citations and sends only bounded documents to t
   assert.ok(!handoff.includes(result.brief.summary));
   assert.equal(result.status,'Review');
 });
+
+test('an adversarially broad query cannot add unsupported faults to the model context',()=>{
+  const {evidence}=require('./knowledge');
+  const worker=evidence(newIncident(0).proposal,'payment and worker overlap');
+  assert.ok(worker.sources.every(d=>d.service==='workers'));
+  const focused=evidence(newIncident(0).proposal,'traffic after scaling');
+  assert.ok(focused.sources.some(d=>d.id==='WK-02'));
+  assert.ok(!evidence(newIncident(0).proposal,'payment loss').sources.some(d=>d.id==='WK-02'));
+  const payment=evidence(newIncident(2).proposal,'payment and worker overlap');
+  assert.deepEqual(payment.sources.map(d=>d.id),['PY-01']);
+  assert.ok(evidence(newIncident(4).proposal,'payment and worker overlap').sources.some(s=>s.id==='PY-02'));
+});

@@ -55,7 +55,7 @@ function investigate(state, history = []) {
 // The caller supplies a local model transport so protocol tests can run offline.
 async function consult(proposal, probes, ask, specialists = [], references = {}) {
   const messages = [
-    {role: 'system', content: 'Investigate a simulated checkout incident. Return one JSON object per turn. First request evidence with {"tool":"signals"}, {"tool":"history"}, or {"tool":"stress"}. Each tool is read-only, one use each. After checking signals and stress, return {"tool":"report","action":0,"summary":"brief explanation"}. action is the numeric index of a passing change, or -1 to escalate. Never invent evidence.'},
+    {role: 'system', content: 'Investigate a simulated checkout incident. Return one JSON object per turn. First request evidence with {"tool":"signals"}, {"tool":"history"}, or {"tool":"stress"}. Each tool is read-only, one use each. After checking signals and stress, report the numeric index with pass=true. If every trial fails, use -1. Explain in at most twelve words. Never invent evidence.'},
     {role: 'user', content: JSON.stringify({ms:proposal.before.ms, errorPct:proposal.before.error,
       specialists, references, actions:engine.actions, limits:'latency < 350 ms and errors < 1% at both loads'})}
   ];

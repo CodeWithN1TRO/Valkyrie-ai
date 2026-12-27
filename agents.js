@@ -4,6 +4,7 @@
 // Its finding is accepted only if it matches a measured threshold violation.
 const {actions, faults} = require('./engine');
 const {research,dossier}=require('./research');
+const {limits}=require('./knowledge');
 const {consult} = require('./investigation');
 const roles = [
   {name:'Capacity', scope:[0,1], metric:'worker utilization and connection pool saturation'},
@@ -13,14 +14,14 @@ const roles = [
 async function specialist(role, run, ask) {
   const {before, trials} = run.proposal;
   const readings = role.scope.map(i => ({
-    index:i, fault:faults[i], observed:before.features[i], threshold:[.85,.85,0,.30][i]
+    index:i, fault:faults[i], observed:Math.round(before.features[i]*10000), threshold:limits[i]*10000
   }));
-  const expected = readings.filter(x=>x.observed>x.threshold).map(x=>x.index);
+  const expected = role.scope.filter(i=>before.features[i]>limits[i]);
   const messages = [
     {role:'system',content:'You investigate '+role.metric+'. Use one JSON object per turn. '+
-      'Request {"tool":"measure"} first. If a reading exceeds its threshold, request {"tool":"simulate"} next. '+
-      'Finish with {"tool":"diagnosis","faults":[0],"summary":"short interpretation"}. '+
-      'Use only indices with observed > threshold, or [] for no fault. A failed trial does not exclude a fault. '+
+      'Use measure to read basis points. If any observed value is greater than its threshold, use simulate. '+
+      'Finish with a diagnosis. Select the indices with high readings. Summarize in at most twelve words. '+
+      'For two normal readings return an empty faults array. A failed trial does not exclude a fault. '+
       'Your role is advisory and cannot change state.'},
     {role:'user',content:JSON.stringify({ms:before.ms,errorPct:before.error})}
   ];
@@ -30,7 +31,9 @@ async function specialist(role, run, ask) {
     let evidence;
     if (tool==='measure' && tools.length===0) evidence=readings;
     else if (tool==='simulate' && tools.length===1) {
-      evidence=role.scope.map(i=>({index:i,action:actions[i],stress:trials[i].stress,pass:trials[i].pass}));
+      evidence={readings, trials:role.scope.map(i=>({
+        index:i,action:actions[i],stressLatencyMs:trials[i].stress.ms,pass:trials[i].pass
+      }))};
     } else if (tool==='diagnosis' && tools.includes('measure') &&
         (!expected.length || tools.includes('simulate')) &&
         Array.isArray(indices) && indices.length===expected.length && expected.every(i=>indices.includes(i)) &&

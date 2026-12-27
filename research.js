@@ -5,7 +5,7 @@ const {actions}=require('./engine');
 const schema = properties=>({
   type:'object',additionalProperties:false,properties,required:Object.keys(properties)
 });
-const text={type:'string',minLength:1,maxLength:240};
+const text={type:'string',minLength:1,maxLength:160};
 const choices=values=>({type:'string',enum:values});
 
 // Ollama constrains syntax. Independent server checks in agents.js and
