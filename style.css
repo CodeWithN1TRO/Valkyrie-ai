@@ -182,3 +182,45 @@ h3 {font-size:14px;margin:0}
   #suggestions button{font-size:11px;padding:5px 8px}
   .memory .tag{font-size:10px}
 }
+
+/* Account and assistant controls */
+[hidden],#signIn,html[data-auth="accounts"]:not([data-signed-in]) :is(header,main){display:none!important}
+html[data-auth="accounts"]:not([data-signed-in]) #signIn{
+  display:block!important;width:min(92%,410px);margin:12vh auto;padding:32px;border:1px solid #454365;
+  background:linear-gradient(145deg,#1d2038,#111621);border-radius:18px;box-shadow:0 24px 90px #0004
+}
+#signIn small{color:#bbb1ff;letter-spacing:2px}
+#signIn h1{margin:14px 0 24px}
+#signIn label{margin:16px 0 6px}
+#signIn input,#question{
+  color:#e7ebf8;background:#0c1019;border:1px solid #3b425a;border-radius:8px;
+  padding:12px;font:14px system-ui;min-width:0
+}
+#signIn input,#enter{width:100%}
+#loginError{color:var(--red);font-size:13px}
+#identity{margin-bottom:20px;border-bottom:1px solid var(--line);padding-bottom:12px}
+#identity small{color:var(--green)}
+#signOut,#readAnswer,#ideas button{font-size:12px;padding:6px 10px}
+#attribution{display:block;margin-top:14px;color:#c7b9ff}
+#assistant{margin-top:15px;padding:12px 16px;border:1px solid #3d3859;border-radius:12px;background:#18192c}
+#assistant summary{display:flex;gap:12px;align-items:center;margin:0;color:#e5e0ff;font-size:14px;font-weight:600}
+#assistant summary svg{color:#c3b0ff}
+#assistant summary small{margin-left:auto}
+#assistant summary:after{content:'+';font-size:18px;color:#c3b0ff}
+#assistant[open] summary:after{content:'−'}
+#askForm{margin-top:14px;gap:8px}
+#question{flex:1}
+#micInfo{display:block;margin:8px 0 13px;line-height:1.5;font-size:11px}
+#ideas{justify-content:flex-start;gap:6px}
+#ideas button{border-radius:20px;color:#d2c8ff}
+#answer{margin:14px 0 2px;color:#d9dded;overflow-wrap:anywhere}
+#readAnswer{margin-top:10px}
+#microphone[aria-pressed=true]{color:var(--green);border-color:var(--green)}
+@media(max-width:540px){
+  #question{flex:1 1 100%}
+  #microphone{flex:1}
+  #askForm button{padding:9px 16px}
+  #signIn input,#question{font-size:16px}
+  #assistant summary{gap:7px}
+  header em{font-size:10px}
+}

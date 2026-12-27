@@ -1,5 +1,8 @@
 'use strict';
 const http = require('node:http');
+const https = require('node:https');
+const {access}=require('./accounts');
+const {openEmbeddings,ollamaEmbed}=require('./embeddings');
 const {readFileSync, mkdirSync, writeFileSync, renameSync} = require('node:fs');
 const {join} = require('node:path');
 const {randomBytes} = require('node:crypto');
@@ -16,6 +19,7 @@ const fail = (status, message) => { throw Object.assign(Error(message), {status}
 async function body(req) {
   if (req.headers['content-type'] !== 'application/json') fail(415, 'Expected JSON');
   let data = '';
+  req.setEncoding('utf8');
   for await (const chunk of req) {
     data += chunk;
     if (data.length > 2048) fail(413, 'Request too large');
@@ -38,25 +42,29 @@ function localModel(model) {
   };
 }
 
-function createService(filename, ask = null) {
+function createService(filename, ask = null, options = {}) {
   const db = new DatabaseSync(filename);
   db.exec(`PRAGMA busy_timeout=3000;
     CREATE TABLE IF NOT EXISTS runs(id TEXT PRIMARY KEY, status TEXT NOT NULL, data TEXT NOT NULL);
     CREATE UNIQUE INDEX IF NOT EXISTS single_review ON runs(status) WHERE status='Review';`);
   const recall=openMemory(db);
   const store=openVectors(db);
+  const search=openEmbeddings(db,store,options.embedding);
+  const auth=access(db,{requireAccounts:options.requireAccounts,secure:Boolean(options.tls),now:options.now});
   const feed=activityFeed();
   const monitor = telemetry();
   const metricsKey = randomBytes(32).toString('hex');
-  const token = randomBytes(32).toString('hex');
-  const files = new Map(['index.html','engine.js','knowledge.js','vectors.js','forecast.js','investigation.js','map.js','panels.js','app.js','style.css'].map(file =>
+  const token=auth.token;
+  const files = new Map(['index.html','engine.js','knowledge.js','vectors.js','forecast.js','investigation.js','map.js','panels.js','assistant.js','app.js','style.css'].map(file =>
     ['/'+file,readFileSync(join(__dirname,file),'utf8')]));
-  files.set('/index.html', files.get('/index.html').replace('data-mode="offline"', 'data-mode="server"'));
+  files.set('/index.html', files.get('/index.html').replace('data-mode="offline"',
+    auth.enabled?'data-mode="server" data-auth="accounts"':'data-mode="server"'));
   const recent = () => db.prepare('SELECT data FROM runs ORDER BY rowid DESC LIMIT 100')
     .all().map(row => JSON.parse(row.data));
   const current = () => db.prepare("SELECT data FROM runs WHERE status='Review'").get();
   let planning = false;
-  const server = http.createServer(async (req,res) => {
+  const server = options.tls?https.createServer(options.tls):http.createServer();
+  server.on('request',async (req,res) => {
     res.setHeader('Cache-Control','no-store');
     res.setHeader('X-Content-Type-Options','nosniff');
     res.setHeader('Referrer-Policy','no-referrer');
@@ -67,7 +75,8 @@ function createService(filename, ask = null) {
     }
     try {
       const host = '127.0.0.1:'+server.address().port;
-      if (req.headers.host !== host || (req.headers.origin && req.headers.origin !== 'http://'+host))
+      const origin=(options.tls?'https://':'http://')+host;
+      if (req.headers.host !== host || (req.headers.origin && req.headers.origin !== origin))
         fail(403,'Local access only');
       const path = req.url === '/' ? '/index.html' : req.url;
       if (req.method === 'GET' && files.has(path)) {
@@ -87,22 +96,45 @@ function createService(filename, ask = null) {
         res.writeHead(200,{'Content-Type':'text/plain; version=0.0.4; charset=utf-8'});
         return res.end(monitor.prometheus());
       }
-      if (req.headers.authorization !== 'Bearer '+token) fail(401,'Open the full link printed by the server.');
+      if(auth.enabled && req.method==='POST' && req.headers.origin!==origin) fail(403,'Origin required.');
+      if(auth.enabled && req.method==='POST' && path==='/api/login')
+        return send(200,await auth.login(req,res,await body(req),fail));
+      const actor=auth.identify(req);
+      if(!actor) fail(401,auth.enabled?'Please sign in.':'Open the full link printed by the server.');
+      if(auth.enabled && req.method==='GET' && path==='/api/session') return send(200,auth.info(actor));
+      if(auth.enabled && req.method==='POST') {
+        if(req.headers['x-valkyrie-csrf']!==actor.csrf) fail(403,'Session changed. Refresh the page.');
+        if(path==='/api/logout') {
+          auth.logout(req,res,actor);
+          return send(200,{signedOut:true});
+        }
+      }
       if (req.method==='GET' && path==='/api/telemetry') return send(200,monitor.snapshot());
-      if (req.method==='GET' && path==='/api/activity') return feed.subscribe(res);
+      if (req.method==='GET' && path==='/api/activity') {
+        auth.watch(actor,res);
+        return feed.subscribe(res);
+      }
+      if (req.method==='POST' && path==='/api/runs' && !['operator','analyst'].includes(actor.role))
+        fail(403,'An analyst or operator must launch the incident.');
+      if (req.method==='POST' && path==='/api/decision' && actor.role!=='operator')
+        fail(403,'Only an operator can decide a recovery.');
+      auth.touch(actor);
       if (path==='/api/runs' || path==='/api/decision') {
         const finish=monitor.begin();
         res.once('finish',()=>finish(res.statusCode));
         res.once('close',()=>finish(500));
       }
       if (req.method==='GET' && path==='/api/runs')
-        return send(200,{runs:recent(),model:Boolean(ask)});
+        return send(200,{runs:recent(),model:Boolean(ask),neural:Boolean(options.embedding)});
       if (req.method !== 'POST') fail(404,'Unknown endpoint');
       const input = await body(req);
+      if(!auth.valid(actor)) fail(401,'Session ended.');
       if (path==='/api/memory') {
         if (Object.keys(input).length!==1 || typeof input.query!=='string' ||
             !input.query.trim() || input.query.length>200) fail(400,'Enter a search of 1–200 characters.');
-        return send(200,{matches:store.search(input.query.trim())});
+        const results=await search(input.query.trim());
+        if(!auth.valid(actor)) fail(401,'Session ended.');
+        return send(200,results);
       }
       if (path==='/api/runs') {
         if (Object.keys(input).length!==1 || !Number.isInteger(input.scenario)
@@ -111,8 +143,16 @@ function createService(filename, ask = null) {
         planning=true;
         try {
           const initial = newIncident(input.scenario,recall,store.search);
+          if(auth.enabled) initial.initiatedBy=actor.name;
+          if(options.embedding) {
+            const ranked=await search(initial.proposal.before);
+            initial.similar=ranked.matches;
+            initial.memoryMethod=ranked.method;
+          }
+          if(!auth.valid(actor)) fail(401,'Session ended.');
           const onProgress=activity=>feed.send({id:initial.id,name:initial.name,phase:'running',activity});
           const run = ask ? await coordinate(initial,ask,{onProgress}) : initial;
+          if(!auth.valid(actor)) fail(401,'Session ended.');
           if (current()) fail(409,'A second investigation is active.');
           db.prepare('INSERT INTO runs VALUES(?,?,?)').run(run.id,run.status,JSON.stringify(run));
           if (ask) feed.send({id:run.id,name:run.name,phase:'complete',activity:run.activity});
@@ -130,6 +170,7 @@ function createService(filename, ask = null) {
         if (!row || JSON.parse(row.data).id!==id) fail(409,'This review is closed or stale.');
         // Recompute from persisted state. Client never supplies an action or trial result.
         const result=resolveIncident(JSON.parse(row.data),approve,drift);
+        if(auth.enabled) result.decidedBy=actor.name;
         db.exec('BEGIN IMMEDIATE');
         try {
           const saved=db.prepare("UPDATE runs SET status=?,data=? WHERE id=? AND status='Review'")
@@ -157,11 +198,17 @@ if (require.main === module) {
   const folder=join(__dirname,'.valkyrie');
   mkdirSync(folder,{recursive:true,mode:0o700});
   const model=process.env.VALKYRIE_MODEL;
-  const {server,token,metricsKey,closeFeed}=createService(join(folder,'lab.sqlite'), model ? localModel(model) : null);
+  const env=process.env;
+  if(env.VALKYRIE_AUTH && env.VALKYRIE_AUTH!=='accounts') throw Error('Unknown authentication mode');
+  const tls=env.VALKYRIE_TLS_KEY||env.VALKYRIE_TLS_CERT?
+    {key:readFileSync(env.VALKYRIE_TLS_KEY),cert:readFileSync(env.VALKYRIE_TLS_CERT)}:null;
+  const embedding=env.VALKYRIE_EMBED_MODEL?ollamaEmbed(env.VALKYRIE_EMBED_MODEL):null;
+  const {server,token,metricsKey,closeFeed}=createService(join(folder,'lab.sqlite'),
+    model ? localModel(model) : null,{requireAccounts:env.VALKYRIE_AUTH==='accounts',tls,embedding});
   const container=process.env.VALKYRIE_CONTAINER==='1';
   const port=Number(process.env.PORT ?? 8787);
   server.listen(port,container ? '0.0.0.0' : '127.0.0.1',()=>{
-    const link='http://127.0.0.1:'+server.address().port+'/#'+token;
+    const link=(tls?'https':'http')+'://127.0.0.1:'+server.address().port+'/'+(token?'#'+token:'');
     // Generate new local credentials on each start. Container logs stay public-safe.
     for (const [name,value] of [['metrics-key',metricsKey],['operator-url',link]]) {
       const target=join(folder,name);
@@ -170,7 +217,7 @@ if (require.main === module) {
       renameSync(temp,target);
     }
     if (container) console.log('VALKYRIE ready. Read .valkyrie/operator-url inside the container.');
-    else console.log('VALKYRIE • Open this private link in your browser.\n'+link);
+    else console.log((token?'VALKYRIE • Open this private link in your browser.':'VALKYRIE • Sign in with your account.')+'\n'+link);
   });
   const shutdown=()=>{closeFeed();server.close();};
   process.once('SIGINT',shutdown);

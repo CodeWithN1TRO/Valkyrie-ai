@@ -1,11 +1,20 @@
 from pathlib import Path
 from shutil import which
 from subprocess import PIPE, Popen
+from secrets import token_hex
+from tempfile import TemporaryDirectory
 from playwright.sync_api import sync_playwright, expect
 
 with sync_playwright() as p:
     browser = p.chromium.launch(executable_path=which('google-chrome') or which('chromium'))
     page = browser.new_page()
+    # Exercise the browser speech event path without audio or network access.
+    page.add_init_script("""
+      window.SpeechRecognition = class {
+        start(){this.onresult({results:[[{transcript:window.testSpeech}]]});}
+        abort(){}
+      };
+    """)
     errors = []
     page.on('pageerror', lambda e: errors.append(str(e)))
     page.goto(Path('VALKYRIE.html').resolve().as_uri())
@@ -23,6 +32,15 @@ with sync_playwright() as p:
         page.select_option('#scenario', str(i))
         page.click('#launch',timeout=2000)
         if i == 0:
+            page.click("#assistant summary")
+            page.evaluate("window.testSpeech='approve recovery'")
+            page.click("#microphone")
+            expect(page.locator("#answer")).to_contain_text("inspect evidence only")
+            expect(page.locator("#status")).to_have_text("Review")
+            page.evaluate("window.testSpeech='forecast at 5 percent'")
+            page.click("#microphone")
+            expect(page.locator("#answer")).to_contain_text("6 minutes 10 seconds")
+            page.click("#assistant summary")
             expect(page.locator("#horizon")).to_contain_text("6m 10s")
             page.select_option("#basis", "current")
             expect(page.locator("#horizon")).to_have_text("Limit exceeded")
@@ -120,5 +138,63 @@ with sync_playwright() as p:
     finally:
         proc.terminate()
         proc.wait(timeout=5)
+
+    # Create temporary accounts outside the checkout. Never capture a populated
+    # login form or include the ephemeral credentials in process arguments.
+    auth_fixture = """
+    const {DatabaseSync}=require('node:sqlite');
+    const {users}=require('./accounts');
+    const {createService}=require('./server');
+    process.stdin.once('data',async chunk=>{
+      const filename=process.argv[1],db=new DatabaseSync(filename);
+      const accounts=users(db);
+      const password=chunk.toString().trim();
+      for (const role of ['analyst','operator','viewer'])
+        await accounts.set(role,role,password);
+      db.close();
+      const {server}=createService(filename);
+      server.listen(0,'127.0.0.1',()=>console.log('http://127.0.0.1:'+server.address().port+'/'));
+    });
+    """
+    with TemporaryDirectory() as directory:
+        proc = Popen(["node","-e",auth_fixture,str(Path(directory)/"db")],stdin=PIPE,stdout=PIPE,text=True)
+        try:
+            password=token_hex(24)
+            proc.stdin.write(password+"\n")
+            proc.stdin.flush()
+            lab=browser.new_page(viewport={"width":390,"height":844})
+            lab.on("pageerror",lambda e:errors.append(str(e)))
+            lab.goto(proc.stdout.readline().strip())
+            expect(lab.locator("#signIn")).to_be_visible()
+            expect(lab.locator("main")).to_be_hidden()
+            lab.screenshot(path="signin.png")
+            for role in ["viewer","analyst","operator"]:
+                lab.fill("#username",role)
+                lab.fill("#password",password)
+                lab.click("#enter")
+                expect(lab.locator("#signedIn")).to_contain_text(role)
+                if role=="viewer":
+                    expect(lab.locator("#launch")).to_be_disabled()
+                elif role=="analyst":
+                    lab.click("#launch")
+                    expect(lab.locator("#status")).to_have_text("Review")
+                    expect(lab.locator("#yes")).to_be_hidden()
+                else:
+                    lab.reload()
+                    expect(lab.locator("#attribution")).to_contain_text("Started by analyst")
+                    lab.click("#yes")
+                    expect(lab.locator("#attribution")).to_contain_text("Decision by operator")
+                    lab.click("#assistant summary")
+                    lab.fill("#question","What happened?")
+                    lab.press("#question","Enter")
+                    expect(lab.locator("#answer")).to_contain_text("Recovered")
+                    assert lab.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                lab.click("#signOut")
+                expect(lab.locator("#signIn")).to_be_visible()
+            assert not errors,errors
+            lab.close()
+        finally:
+            proc.terminate()
+            proc.wait(timeout=5)
     browser.close()
     print('Browser checks passed')

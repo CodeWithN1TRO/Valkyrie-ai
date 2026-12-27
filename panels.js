@@ -36,7 +36,9 @@ function createPanels(get,make,search) {
   }
   growth.oninput=basis.onchange=project;
 
-  function display(items,typed) {
+  function display(items,typed,method='concept') {
+    get('searchMethod').textContent=({hybrid:'Hybrid search',neural:'Neural similarity',
+      fallback:'Concept fallback',concept:'Concept vectors'})[method]||'Concept vectors';
     get('matchCount').textContent=typed ? items.length+' search results' : 'Similar at detection';
     get('matches').replaceChildren(...items.map(item=>{
       const card=make('details','');
@@ -58,13 +60,13 @@ function createPanels(get,make,search) {
     const current=++revision;
     clearTimeout(timer);
     const term=query.value.trim();
-    if(!term) return display(incident?.similar||[],false);
+    if(!term) return display(incident?.similar||[],false,incident?.memoryMethod);
     get('matchCount').textContent='Searching…';
     get('matches').replaceChildren();
     timer=setTimeout(async()=>{
       try {
-        const items=await search(term);
-        if(current===revision) display(items,true);
+        const result=await search(term);
+        if(current===revision) display(result.matches,true,result.method);
       } catch {
         if(current===revision) get('matchCount').textContent='Search unavailable. Try again.';
       }
@@ -108,7 +110,7 @@ function showActivity(get,make,sample,caption) {
 // Native EventSource cannot set the operator header. Read the server's
 // single-line SSE snapshots with fetch so credentials stay out of the URL.
 async function watchActivity(token,signal,receive) {
-  const response=await fetch('/api/activity',{headers:{Authorization:'Bearer '+token},signal});
+  const response=await fetch('/api/activity',{headers:token?{Authorization:'Bearer '+token}:{},signal});
   if(!response.ok) throw Error('Agent stream unavailable');
   const reader=response.body.pipeThrough(new TextDecoderStream()).getReader();
   let buffer='';

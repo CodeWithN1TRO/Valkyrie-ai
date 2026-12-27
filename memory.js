@@ -56,6 +56,6 @@ function openVectors(db) {
   function* entries() {
     for (const row of rows.iterate(version)) yield JSON.parse(row.entry);
   }
-  return {index,search:query=>vectors.search(entries(),query)};
+  return {index,entries,search:query=>vectors.search(entries(),query)};
 }
 module.exports.openVectors=openVectors;

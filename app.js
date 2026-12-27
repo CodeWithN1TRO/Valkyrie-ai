@@ -1,6 +1,8 @@
 'use strict';
 const el = id => document.getElementById(id);
 const connected = document.documentElement.dataset.mode === 'server';
+const accounts=connected && document.documentElement.dataset.auth==='accounts';
+let session;
 const key = 'valkyrie-v2';
 let records = [], run, token, busy = false;
 let modelOn=false, live, stream, retry, updating=false;
@@ -13,14 +15,16 @@ function notice(msg = '') {
 }
 
 async function api(path, data, signal) {
-  const options = {signal,headers:{Authorization:'Bearer ' + token}};
+  const options = {signal,headers:accounts?{}:{Authorization:'Bearer ' + token}};
   if (data) {
     options.method = 'POST';
+    if(session) options.headers['X-Valkyrie-CSRF']=session.csrf;
     options.headers['Content-Type'] = 'application/json';
     options.body = JSON.stringify(data);
   }
   const r = await fetch('/api/' + path, options);
   const result = await r.json();
+  if(r.status===401 && session) location.reload();
   if (!r.ok) throw Error(result.error);
   return result;
 }
@@ -31,7 +35,7 @@ async function loadRuns() {
     records = info.runs;
     modelOn=info.model;
     el('model').textContent = info.model ? 'Ollama enabled' : 'Simulation';
-    el('mode').textContent = '● Local server';
+    el('mode').textContent = info.neural?'● Neural search enabled':'● Local server';
   } else {
     try {
       records = JSON.parse(localStorage.getItem(key) || '[]');
@@ -53,8 +57,8 @@ function remember(next) {
 
 function controls() {
   const review = run?.status === 'Review';
-  el('launch').disabled = el('scenario').disabled = busy || review || Boolean(live) || updating;
-  el('yes').disabled = el('no').disabled = el('drift').disabled = busy || !review;
+  el('launch').disabled = el('scenario').disabled = busy || review || Boolean(live) || updating || session?.role==='viewer';
+  el('yes').disabled = el('no').disabled = el('drift').disabled = busy || !review || (accounts && session?.role!=='operator');
   el('exportLog').disabled = busy || !records.length;
 }
 
@@ -129,8 +133,22 @@ function compare() {
 el('traffic').oninput = compare;
 
 const showMap=createMap(el);
-const panels=createPanels(el,box,async query=>connected?
-  (await api('memory',{query})).matches : vectors.offline(records,query));
+const searchMemory=async query=>connected?
+  api('memory',{query}) : {method:'concept',matches:vectors.offline(records,query)};
+const panels=createPanels(el,box,searchMemory);
+const resetAssistant=incidentAssistant.attach(el,box,()=>({
+  run,activity:live?.activity||run?.activity,search:searchMemory,
+  forecast(growth) {
+    const preview=run?.status==='Review' && el('basis').value==='preview';
+    const rate=growth??Number(el('growth').value);
+    const state=preview?run.original:run?.state||normal;
+    const {breach}=forecastFailure(state,rate,preview?run.proposal.choice.i:null);
+    const basis=preview?'After the proposed fix':'In the current state';
+    return basis+' at '+rate+'% growth per minute, '+(!breach?'both targets hold for ten minutes.':
+      breach.causes.join(' and ')+' reach the limit '+(breach.seconds===0?'now':
+        'in '+Math.floor(breach.seconds/60)+' minutes '+breach.seconds%60+' seconds')+'.');
+  }
+}));
 
 function paintActivity() {
   const activity=live?.activity||run?.activity;
@@ -166,6 +184,7 @@ function connectActivity() {
 }
 
 function render() {
+  resetAssistant();
   showMap(run);
   panels(run);
   paintActivity();
@@ -206,7 +225,12 @@ function render() {
   };
   el('summary').textContent = pending ? 'Projected latency falls from '+p.before.ms+' to '+choice.after.ms+
     ' ms. At 10% more traffic, the forecast is '+choice.stress.ms+' ms with '+choice.stress.error+'% errors.' : outcomes[status];
-  el('decision').hidden = !pending;
+  const restricted=accounts && session?.role!=='operator';
+  el('decision').hidden = !pending || restricted;
+  const actors=[run?.initiatedBy?'Started by '+run.initiatedBy:'',
+    run?.decidedBy?'Decision by '+run.decidedBy:'',pending && restricted?'An operator must approve or decline.':''].filter(Boolean);
+  el('attribution').hidden=!actors.length;
+  el('attribution').textContent=actors.join(' · ');
   el('drift').checked = false;
   el('comparison').hidden = !run;
   el('comparison').open = status === 'Escalated';
@@ -248,7 +272,7 @@ el('exportLog').onclick = () => {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href),1000);
 };
-if (connected) {
+if (connected && !accounts) {
   token = /^#[0-9a-f]{64}$/.test(location.hash) ? location.hash.slice(1) : sessionStorage.getItem(key);
   if (token) sessionStorage.setItem(key,token);
   history.replaceState(null,'',location.pathname);
@@ -292,7 +316,7 @@ el('pause').onclick=()=>{
   freshness('Paused','');
 };
 el('runtime').hidden=true;
-const ready=task(loadRuns,'Loading incident history…').then(()=>{
+function boot() {return task(loadRuns,'Loading incident history…').then(()=>{
   if(modelOn) {
     connectActivity();
     window.addEventListener('pagehide',()=>{
@@ -302,5 +326,37 @@ const ready=task(loadRuns,'Loading incident history…').then(()=>{
     });
     window.addEventListener('pageshow',connectActivity);
   }
-  if (connected && token && el('notice').hidden) return monitor();
-});
+  if (connected && (token||session) && el('notice').hidden) return monitor();
+});}
+
+function signedIn(user) {
+  session=user;
+  document.documentElement.dataset.signedIn='yes';
+  el('identity').hidden=false;
+  el('signedIn').textContent=user.name+' · '+user.role;
+  return boot();
+}
+async function authenticate() {
+  sessionStorage.removeItem(key);
+  history.replaceState(null,'',location.pathname);
+  el('signOut').onclick=async()=>{
+    try {await api('logout',{});location.reload();}
+    catch {notice('Sign-out failed. Refresh the page and try again.');}
+  };
+  el('enter').disabled=true;
+  el('signIn').onsubmit=async event=>{
+    event.preventDefault();
+    if(el('enter').disabled) return;
+    el('enter').disabled=true;
+    el('loginError').textContent='';
+    try {
+      const user=await api('login',{username:el('username').value,password:el('password').value});
+      el('password').value='';
+      await signedIn(user);
+    } catch(err) {el('loginError').textContent=err.message;}
+    finally {el('password').value='';el('enter').disabled=false;}
+  };
+  try {return await signedIn(await api('session'));}
+  catch {el('enter').disabled=false;}
+}
+const ready=accounts?authenticate():boot();

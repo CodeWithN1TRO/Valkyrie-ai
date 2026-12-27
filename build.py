@@ -3,7 +3,7 @@ from pathlib import Path
 
 root = Path(__file__).resolve().parent
 html = (root / "index.html").read_text(encoding="utf8")
-for script in ("engine.js", "knowledge.js", "vectors.js", "forecast.js", "investigation.js", "map.js", "panels.js", "app.js"):
+for script in ("engine.js", "knowledge.js", "vectors.js", "forecast.js", "investigation.js", "map.js", "panels.js", "assistant.js", "app.js"):
     source = (root / script).read_text(encoding="utf8")
     html = html.replace(f'<script src="{script}"></script>', f"<script>{source}</script>")
 css = (root / "style.css").read_text(encoding="utf8")

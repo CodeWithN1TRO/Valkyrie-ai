@@ -4,10 +4,33 @@
 <body>
 
 <header><strong><svg width="36" height="30" viewBox="0 0 36 30" fill="#b5a5ff"><path d="M0 1l11 4 7 13L25 5 36 1 18 30Z"/><path fill="#67ebca" d="M14 0h8l-4 9Z"/></svg>VALKYRIE</strong><div class="row"><small id="model">Simulation</small><a href="#outlook">Forecast</a><a href="#review">Recovery</a><a href="#history">History</a><em id="mode">● Offline lab</em></div></header>
+<form id="signIn" method="post" action="/api/login">
+  <small>VALKYRIE &nbsp; / &nbsp; INCIDENT LAB</small>
+  <h1>Sign in</h1>
+  <label for="username">Username</label>
+  <input id="username" name="username" autocomplete="username" required maxlength="48">
+  <label for="password">Passphrase</label>
+  <input id="password" name="password" type="password" autocomplete="current-password" required maxlength="256">
+  <p id="loginError" role="alert"></p>
+  <button id="enter" type="submit" class="primary">Sign in</button>
+</form>
 <main>
+<div class="row" id="identity" hidden><small id="signedIn"></small><button type="button" id="signOut">Sign out</button></div>
 <div class="row"><div><small>SANDBOX 01 &nbsp; / &nbsp; CHECKOUT</small><h1>Incident lab</h1></div>
 <nav><select id="scenario" aria-label="Failure scenario"></select><button class="primary" id="launch">Run incident ↗</button></nav></div>
 <p id="notice" role="status" hidden></p>
+<details id="assistant">
+  <summary><svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><path d="M3 10v4m4-8v12m5-16v20m5-15v10m4-7v4" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"/></svg>Incident assistant <small>Voice &amp; text</small></summary>
+  <form id="askForm" class="row">
+    <input id="question" type="text" maxlength="200" placeholder="Ask about the selected incident…" aria-label="Ask about this incident" autocomplete="off">
+    <button type="button" id="microphone" aria-pressed="false" aria-describedby="micInfo">Start mic</button>
+    <button type="submit" class="primary">Ask</button>
+  </form>
+  <small id="micInfo">Your browser may send audio to its speech provider. Start the mic only if you agree. Use text for private queries.</small>
+  <nav id="ideas" aria-label="Example questions"></nav>
+  <p id="answer" role="status">I can summarize the incident, explain the forecast or search verified outcomes. Decisions require an operator.</p>
+  <button type="button" id="readAnswer" hidden>Read aloud</button>
+</details>
 <section id="runtime" hidden aria-label="Live VALKYRIE server metrics">
   <div class="row"><h2>Lab server</h2><div class="row">
     <small id="freshness">Connecting…</small>
@@ -40,7 +63,7 @@
     <small>Linear growth from starting traffic · 5 s samples</small>
   </section>
   <section class="memory">
-    <div class="row"><h2>Incident memory</h2><span class="tag">Cosine similarity</span></div>
+    <div class="row"><h2>Incident memory</h2><span class="tag" id="searchMethod">Concept vectors</span></div>
     <input id="memoryQuery" type="search" maxlength="200" placeholder="Search outcomes, e.g. card failures" aria-label="Search verified incident outcomes">
     <div id="suggestions"></div>
     <small id="matchCount" role="status"></small>
@@ -78,6 +101,7 @@
 <section id="review">
 <div class="row"><h2 id="headline">Recovery preview</h2><small id="scenarioLabel"></small></div>
 <p id="summary"></p>
+<small id="attribution" hidden></small>
 <div id="decision" hidden>
 <label><input type="checkbox" id="drift"> Triple traffic after approval to test rollback</label>
 <nav style="justify-content:start"><button class="primary" id="yes">Approve recovery</button><button id="no">Decline</button></nav>
@@ -108,5 +132,6 @@
 <script src="investigation.js"></script>
 <script src="map.js"></script>
 <script src="panels.js"></script>
+<script src="assistant.js"></script>
 <script src="app.js"></script>
 </body></html>

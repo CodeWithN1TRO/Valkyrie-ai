@@ -6,6 +6,8 @@ on:
     paths:
       - '.github/workflows/model.yml'
       - 'live-eval.js'
+      - 'embeddings.js'
+      - 'embed-eval.js'
 permissions:
   contents: read
 jobs:
@@ -27,6 +29,11 @@ jobs:
           curl --retry 15 --retry-all-errors --retry-delay 2 --max-time 5 -fsS http://127.0.0.1:11434/api/version
           curl --retry 2 --retry-all-errors -fsS http://127.0.0.1:11434/api/pull -d '{"model":"qwen2.5:1.5b","stream":false}'
           docker exec adviser ollama list
+      - name: Verify local neural retrieval with synthetic outcomes
+        run: |
+          curl --retry 2 --retry-all-errors -fsS http://127.0.0.1:11434/api/pull -d '{"model":"all-minilm","stream":false}'
+          docker exec adviser ollama list
+          npm run evaluate:embeddings
       - name: Exercise all five incidents without production data
         run: node live-eval.js
       - name: Stop the model

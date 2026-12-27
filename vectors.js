@@ -34,20 +34,30 @@ const vectors = (() => {
     return {id:run.id,time:run.closedAt||run.time,name:run.name,action:p.choice.i,
       status,latency:v.ms,errors:v.error,vector:unit(axes)};
   }
-  function search(entries,query,limit=5) {
+  function axesFor(query) {
     const text=typeof query==='string';
-    const axes=text?concepts.map(([,pattern])=>Number(pattern.test(query.toLowerCase()))):signals(query);
+    return text?concepts.map(([,pattern])=>Number(pattern.test(query.toLowerCase()))):signals(query);
+  }
+  function search(entries,query,limit=5,semantic=null) {
+    const axes=axesFor(query);
     const target=unit(axes);
-    if (!target) return [];
+    if (!target && !semantic) return [];
     const matches=[];
     for (const {vector,...item} of entries) {
       if (!vector) continue;
       // A shared generic symptom cannot substitute for a requested service.
       if (axes.slice(0,4).some(Boolean) && !axes.slice(0,4).some((x,i)=>x && vector[i])) continue;
       if ((axes[7]||axes[8]) && !(axes[7]&&vector[7] || axes[8]&&vector[8])) continue;
-      const score=target.reduce((sum,value,i)=>sum+value*vector[i],0);
+      const domain=target?.reduce((sum,value,i)=>sum+value*vector[i],0)??0;
+      let score=domain;
+      if(semantic) {
+        const cosine=semantic(vector);
+        if(!domain && cosine<.25) continue;
+        score=target?.length ? .6*domain+.4*Math.max(0,cosine) : cosine;
+      }
       if (!(score>0)) continue;
-      const shared=concepts.filter((_,i)=>target[i] && vector[i]).map(([label])=>label);
+      const shared=concepts.filter((_,i)=>axes[i] && vector[i]).map(([label])=>label);
+      if(!shared.length) shared.push('Neural similarity');
       matches.push({...item,score:Math.min(1,score),shared});
       // Input is newest first. Stable sorting keeps recency as the tiebreaker.
       matches.sort((a,b)=>b.score-a.score);
@@ -56,6 +66,6 @@ const vectors = (() => {
     return matches;
   }
   const offline=(history,query)=>search(history.map(encode).filter(Boolean),query);
-  return {encode,search,offline};
+  return {encode,search,offline,axesFor};
 })();
 if (typeof module!=='undefined') module.exports=vectors;

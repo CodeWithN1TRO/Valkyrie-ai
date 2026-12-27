@@ -42,6 +42,7 @@ jobs:
           path: |
             desktop.png
             mobile.png
+            signin.png
           retention-days: 7
       - name: Test Docker Compose and a disposable Kubernetes cluster
         if: success() || failure()
