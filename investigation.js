@@ -105,13 +105,16 @@ async function consult(proposal, probes, ask, specialists = [], references = {},
   throw Error('Investigation limit');
 }
 
-function newIncident(index, history = []) {
+function newIncident(index, history = [], search) {
   const original = index === 4 ? {...engine.inject(0),loss:.38} : engine.inject(index);
   const {proposal,trace,probes,evidence,outcomes} = investigate(original,history);
+  const memory=typeof module==='undefined'?vectors:require('./vectors');
+  const similar=search ? search(proposal.before) :
+    Array.isArray(history) ? memory.offline(history,proposal.before) : [];
   return {
     id:crypto.randomUUID(), time:new Date().toISOString(),
     name:engine.faults[index] || 'Compound failure', original, state:{...original},
-    proposal, trace, probes, evidence, outcomes, status:proposal.choice ? 'Review' : 'Escalated'
+    proposal, trace, probes, evidence, outcomes, similar, status:proposal.choice ? 'Review' : 'Escalated'
   };
 }
 

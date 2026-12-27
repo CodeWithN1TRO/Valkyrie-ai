@@ -7,7 +7,8 @@ const {DatabaseSync} = require('node:sqlite');
 const {newIncident, resolveIncident} = require('./investigation');
 const {telemetry} = require('./telemetry');
 const {responseFormat}=require('./research');
-const {openMemory}=require('./memory');
+const {openMemory,openVectors}=require('./memory');
+const {activityFeed}=require('./activity');
 const {coordinate} = require('./agents');
 
 const fail = (status, message) => { throw Object.assign(Error(message), {status}); };
@@ -43,10 +44,12 @@ function createService(filename, ask = null) {
     CREATE TABLE IF NOT EXISTS runs(id TEXT PRIMARY KEY, status TEXT NOT NULL, data TEXT NOT NULL);
     CREATE UNIQUE INDEX IF NOT EXISTS single_review ON runs(status) WHERE status='Review';`);
   const recall=openMemory(db);
+  const store=openVectors(db);
+  const feed=activityFeed();
   const monitor = telemetry();
   const metricsKey = randomBytes(32).toString('hex');
   const token = randomBytes(32).toString('hex');
-  const files = new Map(['index.html','engine.js','knowledge.js','investigation.js','map.js','app.js','style.css'].map(file =>
+  const files = new Map(['index.html','engine.js','knowledge.js','vectors.js','forecast.js','investigation.js','map.js','panels.js','app.js','style.css'].map(file =>
     ['/'+file,readFileSync(join(__dirname,file),'utf8')]));
   files.set('/index.html', files.get('/index.html').replace('data-mode="offline"', 'data-mode="server"'));
   const recent = () => db.prepare('SELECT data FROM runs ORDER BY rowid DESC LIMIT 100')
@@ -86,6 +89,7 @@ function createService(filename, ask = null) {
       }
       if (req.headers.authorization !== 'Bearer '+token) fail(401,'Open the full link printed by the server.');
       if (req.method==='GET' && path==='/api/telemetry') return send(200,monitor.snapshot());
+      if (req.method==='GET' && path==='/api/activity') return feed.subscribe(res);
       if (path==='/api/runs' || path==='/api/decision') {
         const finish=monitor.begin();
         res.once('finish',()=>finish(res.statusCode));
@@ -95,17 +99,27 @@ function createService(filename, ask = null) {
         return send(200,{runs:recent(),model:Boolean(ask)});
       if (req.method !== 'POST') fail(404,'Unknown endpoint');
       const input = await body(req);
+      if (path==='/api/memory') {
+        if (Object.keys(input).length!==1 || typeof input.query!=='string' ||
+            !input.query.trim() || input.query.length>200) fail(400,'Enter a search of 1–200 characters.');
+        return send(200,{matches:store.search(input.query.trim())});
+      }
       if (path==='/api/runs') {
         if (Object.keys(input).length!==1 || !Number.isInteger(input.scenario)
           || input.scenario<0 || input.scenario>4) fail(400,'Invalid scenario');
         if (planning || current()) fail(409,'Finish the active investigation first.');
         planning=true;
         try {
-          const initial = newIncident(input.scenario,recall);
-          const run = ask ? await coordinate(initial,ask) : initial;
+          const initial = newIncident(input.scenario,recall,store.search);
+          const onProgress=activity=>feed.send({id:initial.id,name:initial.name,phase:'running',activity});
+          const run = ask ? await coordinate(initial,ask,{onProgress}) : initial;
           if (current()) fail(409,'A second investigation is active.');
           db.prepare('INSERT INTO runs VALUES(?,?,?)').run(run.id,run.status,JSON.stringify(run));
+          if (ask) feed.send({id:run.id,name:run.name,phase:'complete',activity:run.activity});
           return send(201,run);
+        } catch (err) {
+          if (ask) feed.send({phase:'failed'});
+          throw err;
         } finally { planning=false; }
       }
       if (path==='/api/decision') {
@@ -116,9 +130,17 @@ function createService(filename, ask = null) {
         if (!row || JSON.parse(row.data).id!==id) fail(409,'This review is closed or stale.');
         // Recompute from persisted state. Client never supplies an action or trial result.
         const result=resolveIncident(JSON.parse(row.data),approve,drift);
-        const saved=db.prepare("UPDATE runs SET status=?,data=? WHERE id=? AND status='Review'")
-          .run(result.status,JSON.stringify(result),id);
-        if (!saved.changes) fail(409,'Decision already applied.');
+        db.exec('BEGIN IMMEDIATE');
+        try {
+          const saved=db.prepare("UPDATE runs SET status=?,data=? WHERE id=? AND status='Review'")
+            .run(result.status,JSON.stringify(result),id);
+          if (!saved.changes) fail(409,'Decision already applied.');
+          store.index(result);
+          db.exec('COMMIT');
+        } catch(err) {
+          db.exec('ROLLBACK');
+          throw err;
+        }
         return send(200,result);
       }
       fail(404,'Unknown endpoint');
@@ -128,14 +150,14 @@ function createService(filename, ask = null) {
     }
   });
   server.on('close',()=>db.close());
-  return {server,token,metricsKey};
+  return {server,token,metricsKey,closeFeed:feed.close};
 }
 
 if (require.main === module) {
   const folder=join(__dirname,'.valkyrie');
   mkdirSync(folder,{recursive:true,mode:0o700});
   const model=process.env.VALKYRIE_MODEL;
-  const {server,token,metricsKey}=createService(join(folder,'lab.sqlite'), model ? localModel(model) : null);
+  const {server,token,metricsKey,closeFeed}=createService(join(folder,'lab.sqlite'), model ? localModel(model) : null);
   const container=process.env.VALKYRIE_CONTAINER==='1';
   const port=Number(process.env.PORT ?? 8787);
   server.listen(port,container ? '0.0.0.0' : '127.0.0.1',()=>{
@@ -150,7 +172,7 @@ if (require.main === module) {
     if (container) console.log('VALKYRIE ready. Read .valkyrie/operator-url inside the container.');
     else console.log('VALKYRIE • Open this private link in your browser.\n'+link);
   });
-  const shutdown=()=>server.close();
+  const shutdown=()=>{closeFeed();server.close();};
   process.once('SIGINT',shutdown);
   process.once('SIGTERM',shutdown);
 }

@@ -3,7 +3,7 @@
 <link rel="stylesheet" href="style.css">
 <body>
 
-<header><strong><svg width="36" height="30" viewBox="0 0 36 30" fill="#b5a5ff"><path d="M0 1l11 4 7 13L25 5 36 1 18 30Z"/><path fill="#67ebca" d="M14 0h8l-4 9Z"/></svg>VALKYRIE</strong><div class="row"><small id="model">Simulation</small><a href="#review">Recovery</a><a href="#history">History</a><em id="mode">● Offline lab</em></div></header>
+<header><strong><svg width="36" height="30" viewBox="0 0 36 30" fill="#b5a5ff"><path d="M0 1l11 4 7 13L25 5 36 1 18 30Z"/><path fill="#67ebca" d="M14 0h8l-4 9Z"/></svg>VALKYRIE</strong><div class="row"><small id="model">Simulation</small><a href="#outlook">Forecast</a><a href="#review">Recovery</a><a href="#history">History</a><em id="mode">● Offline lab</em></div></header>
 <main>
 <div class="row"><div><small>SANDBOX 01 &nbsp; / &nbsp; CHECKOUT</small><h1>Incident lab</h1></div>
 <nav><select id="scenario" aria-label="Failure scenario"></select><button class="primary" id="launch">Run incident ↗</button></nav></div>
@@ -22,8 +22,31 @@
     <div><small>Uptime</small><output id="uptime">—</output></div>
   </div>
 </section>
+<section id="agents" hidden aria-label="Agent activity">
+  <div class="row"><h2>Agent activity</h2><small id="agentState" role="status"></small></div>
+  <div id="agentList"></div>
+</section>
 <div class="row section-label"><small>SIMULATED CHECKOUT</small><small>Targets &lt; 350 ms · &lt; 1% errors</small></div>
 <div class="metrics" id="metrics"></div>
+<div class="grid outlook" id="outlook">
+  <section class="prediction">
+    <div class="row"><h2>Failure forecast</h2>
+      <select id="basis" aria-label="Forecast starting state"><option value="current">Current state</option><option id="previewOption" value="preview">After proposed fix</option></select>
+    </div>
+    <div class="row risk"><b id="horizon"></b><span id="breach"></span></div>
+    <svg id="projection" viewBox="0 0 560 126" role="img" aria-label="Projected latency in milliseconds over ten simulated minutes"></svg>
+    <div class="row"><label for="growth">Traffic growth per minute</label><output id="slope" for="growth"></output></div>
+    <input id="growth" type="range" min="0" max="20" step="1" value="5">
+    <small>Linear growth from starting traffic · 5 s samples</small>
+  </section>
+  <section class="memory">
+    <div class="row"><h2>Incident memory</h2><span class="tag">Cosine similarity</span></div>
+    <input id="memoryQuery" type="search" maxlength="200" placeholder="Search outcomes, e.g. card failures" aria-label="Search verified incident outcomes">
+    <div id="suggestions"></div>
+    <small id="matchCount" role="status"></small>
+    <div id="matches"></div>
+  </section>
+</div>
 <div class="grid atlas">
   <section class="network">
     <div class="row">
@@ -80,7 +103,10 @@
 <p>All workloads and recovery actions are simulated. No actions affect real infrastructure.</p></main>
 <script src="engine.js"></script>
 <script src="knowledge.js"></script>
+<script src="vectors.js"></script>
+<script src="forecast.js"></script>
 <script src="investigation.js"></script>
 <script src="map.js"></script>
+<script src="panels.js"></script>
 <script src="app.js"></script>
 </body></html>

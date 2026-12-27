@@ -19,7 +19,13 @@ async function evaluate(model, {recheckSpecialists=false}={}) {
     const initial=newIncident(i,history);
     const baseline=structuredClone(initial);
     const started=Date.now();
-    const run=await coordinate(initial,ask,{recheckSpecialists});
+    let transitions=0;
+    const run=await coordinate(initial,ask,{recheckSpecialists,onProgress:()=>{transitions++;}});
+    const {roles}=run.activity;
+    assert.deepEqual(roles.map(r=>r.name),['Capacity','Dependencies','Search','Brief','Review']);
+    assert.ok(roles.every(r=>['accepted','fallback','skipped'].includes(r.state)));
+    const calls=roles.reduce((n,r)=>n+r.calls,0);
+    assert.equal(transitions,calls+roles.length);
     assert.deepEqual(initial,baseline);
     assert.equal(run.status,baseline.status);
     assert.deepEqual(run.state,baseline.state);
@@ -45,7 +51,7 @@ async function evaluate(model, {recheckSpecialists=false}={}) {
       assert.notEqual(cited.id,'PY-02');
     }
     const result={
-      scenario:run.name,ms:Date.now()-started,specialists,rechecks:run.rechecks,
+      scenario:run.name,ms:Date.now()-started,calls,transitions,specialists,rechecks:run.rechecks,
       validSpecialists:run.findings.filter(f=>!f.unavailable).length,
       source:cited?.id??null,recommendation:run.advisory?.action===-1 ? 'Escalate' : run.proposal.trials[run.advisory?.action]?.action??null,
       review:run.advisory?.action??null,

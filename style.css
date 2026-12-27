@@ -129,3 +129,56 @@ h3 {font-size:14px;margin:0}
   .network select {max-width:48%}
   #sources {max-height:240px}
 }
+
+/* Forecast and memory */
+.outlook{grid-template-columns:minmax(0,1.65fr) minmax(345px,1fr);scroll-margin-top:16px}
+.prediction{background:linear-gradient(118deg,#191b30,#111722 70%)}
+#basis{padding:6px 9px;font-size:12px}
+#basis:disabled{opacity:.8}
+.risk{margin:8px 0;justify-content:flex-start;gap:12px}
+.risk b{margin:0;font-size:22px}
+#breach{font-size:13px;color:#c3ccdf}
+#projection{display:block;width:100%;margin:6px 0 14px;overflow:visible}
+#projection text{font:11px monospace;fill:#a7b3ca}
+#projection .axis{stroke:#303649;stroke-width:1}
+.prediction label{margin:0}
+.prediction>small{font-size:11px}
+#slope{font:600 13px monospace;color:#cabbff}
+#growth{width:100%;margin:9px 0;cursor:pointer}
+.memory .tag{padding:5px 7px;font-size:11px}
+#memoryQuery{width:100%;margin:15px 0 10px;padding:11px 12px;border:1px solid #333e53;background:#0c101a;color:#eef1fa;font:14px system-ui;border-radius:8px}
+#memoryQuery:focus-visible{outline:2px solid var(--purple)}
+#suggestions{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:18px}
+#suggestions button{padding:5px 10px;border-radius:20px;color:#c9c4ef;font-size:12px;font-weight:500}
+#matches{margin-top:8px;overflow:auto;max-height:176px;scrollbar-color:#414762 transparent}
+#matches .empty{border:1px dashed #31394f;border-radius:10px;padding:15px;color:#c2cce1}
+#matches p{font-size:13px;margin:5px 0}
+#matches details{border-top:1px solid var(--line);padding:10px 0}
+#matches summary{margin:0;font-size:13px;color:#d3d7ea}
+#matches summary span{float:right;font:12px monospace;color:#cbbdff;padding:2px 4px}
+#matches summary small{margin-left:8px;font-size:11px;white-space:nowrap}
+#agents{margin-top:16px}
+#agentList{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin-top:16px}
+.agent{border:1px solid var(--line);border-radius:10px;background:#0f141e;padding:14px}
+.agent span{display:block;text-transform:capitalize;color:#a8b3ca;font-size:13px;margin:6px 0}
+.agent span:before{content:'';display:inline-block;width:7px;height:7px;border-radius:50%;background:currentColor;margin-right:7px}
+.agent[data-state="running"]{border-color:#8975ea;background:#211f38}
+.agent[data-state="running"] span{color:#c7baff}
+.agent[data-state="fallback"] span{color:var(--red)}
+.agent[data-state="accepted"] span{color:var(--green)}
+@media(max-width:880px){
+  .outlook{grid-template-columns:1fr}
+  #agentList{grid-template-columns:repeat(3,1fr)}
+}
+@media(max-width:540px){
+  #agentList{grid-template-columns:repeat(2,1fr)}
+  .agent{padding:10px}
+  .prediction h2{font-size:15px}
+  .prediction>small{font-size:10px}
+  #basis{max-width:48%;font-size:11px}
+  .risk{gap:4px 10px}
+  .risk b{font-size:19px}
+  #projection text{font-size:16px}
+  #suggestions button{font-size:11px;padding:5px 8px}
+  .memory .tag{font-size:10px}
+}

@@ -3,6 +3,7 @@ const el = id => document.getElementById(id);
 const connected = document.documentElement.dataset.mode === 'server';
 const key = 'valkyrie-v2';
 let records = [], run, token, busy = false;
+let modelOn=false, live, stream, retry, updating=false;
 const names = [...faults, 'Compound failure'];
 names.forEach((name, i) => el('scenario').append(new Option(name, i)));
 
@@ -28,6 +29,7 @@ async function loadRuns() {
   if (connected) {
     const info = await api('runs');
     records = info.runs;
+    modelOn=info.model;
     el('model').textContent = info.model ? 'Ollama enabled' : 'Simulation';
     el('mode').textContent = '● Local server';
   } else {
@@ -51,7 +53,7 @@ function remember(next) {
 
 function controls() {
   const review = run?.status === 'Review';
-  el('launch').disabled = el('scenario').disabled = busy || review;
+  el('launch').disabled = el('scenario').disabled = busy || review || Boolean(live) || updating;
   el('yes').disabled = el('no').disabled = el('drift').disabled = busy || !review;
   el('exportLog').disabled = busy || !records.length;
 }
@@ -127,9 +129,46 @@ function compare() {
 el('traffic').oninput = compare;
 
 const showMap=createMap(el);
+const panels=createPanels(el,box,async query=>connected?
+  (await api('memory',{query})).matches : vectors.offline(records,query));
+
+function paintActivity() {
+  const activity=live?.activity||run?.activity;
+  const caption=live?'Live · '+live.name:activity?'Recorded · '+(activity.ms/1000).toFixed(1)+'s':
+    modelOn?'Waiting for an incident':'';
+  showActivity(el,box,activity,caption);
+}
+
+function receiveActivity(frame) {
+  live=frame?.phase==='running'?frame:null;
+  // A refresh or a second tab can join an investigation midway through.
+  // Sync once after the server commits the completed run.
+  if (frame?.phase==='complete' && records[0]?.id!==frame.id && !busy && !updating) {
+    updating=true;
+    loadRuns().then(render).catch(()=>notice('Reload to recover the latest investigation.'))
+      .finally(()=>{updating=false;controls();});
+  }
+  paintActivity();
+  controls();
+}
+
+function connectActivity() {
+  if(!modelOn || stream) return;
+  const controller=new AbortController();
+  stream=controller;
+  function reconnect() {
+    if(controller.signal.aborted) return;
+    stream=null;
+    el('agentState').textContent='Disconnected · reconnecting';
+    retry=setTimeout(connectActivity,2000);
+  }
+  watchActivity(token,controller.signal,receiveActivity).then(reconnect,reconnect);
+}
 
 function render() {
   showMap(run);
+  panels(run);
+  paintActivity();
   const m = observe(run?.state || normal);
   const p = run?.proposal, choice = p?.choice;
   const pending = run?.status === 'Review';
@@ -254,5 +293,14 @@ el('pause').onclick=()=>{
 };
 el('runtime').hidden=true;
 const ready=task(loadRuns,'Loading incident history…').then(()=>{
+  if(modelOn) {
+    connectActivity();
+    window.addEventListener('pagehide',()=>{
+      clearTimeout(retry);
+      stream?.abort();
+      stream=null;
+    });
+    window.addEventListener('pageshow',connectActivity);
+  }
   if (connected && token && el('notice').hidden) return monitor();
 });

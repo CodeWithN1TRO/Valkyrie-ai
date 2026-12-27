@@ -5,6 +5,7 @@
 const {createInterface} = require('node:readline');
 const {once} = require('node:events');
 const {faults,signals,explore} = require('./engine');
+const {forecastFailure}=require('./forecast');
 const {newIncident} = require('./investigation');
 const {version} = require('./package.json');
 
@@ -25,6 +26,9 @@ const tools = [
     {scenario:input},['scenario']),
   descriptor('simulate_recovery','Compare four simulated changes. If all fail, also compare six pairs. No change can be executed.',
     {scenario:input,increase},['scenario']),
+  descriptor('forecast_failure','Project the next ten minutes at five-second intervals. Growth is a fixed percent of starting traffic added per minute. Preview the proposed fix if available, or the current workload.',
+    {scenario:input,growth:{type:'integer',minimum:0,maximum:20,default:5},
+      preview:{type:'boolean',default:true}},['scenario']),
   descriptor('traffic_limits','Find the highest passing extra traffic percentage from 0 to 100 for each single change. Null means it failed at baseline.',
     {scenario:input},['scenario'])
 ];
@@ -45,7 +49,16 @@ function callTool(name,args={}) {
   if(index<0) problem(-32602,'Choose a scenario from list_scenarios');
   const extra = args.increase===undefined?10:args.increase;
   if(!Number.isInteger(extra)||extra<0||extra>100) problem(-32602,'Expected 0–100 percent');
-  const {original,proposal:{before,hypothesis}}=newIncident(index);
+  const {original,proposal:{before,hypothesis,choice}}=newIncident(index);
+  if(name==='forecast_failure') {
+    const {growth=5,preview=true}=args;
+    if(!Number.isInteger(growth)||growth<0||growth>20||typeof preview!=='boolean')
+      problem(-32602,'Expected 0–20 percent growth and a boolean preview flag');
+    const action=preview && choice?choice.i:null;
+    const {points,breach,horizonSeconds}=forecastFailure(original,growth,action);
+    return {scenario:args.scenario,growth,horizonSeconds,previewAction:action===null?null:choice.action,
+      breach,minuteSamples:points.filter(p=>p.seconds%60===0)};
+  }
   if(name==='inspect_incident') return {
     scenario:args.scenario,requestsPerSecond:original.requests,latencyMs:before.ms,errorPercent:before.error,
     signals:Object.fromEntries(signals.map((s,i)=>[s,before.features[i]])),

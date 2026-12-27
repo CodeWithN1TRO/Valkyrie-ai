@@ -1,7 +1,7 @@
 FROM node:24-bookworm-slim
 WORKDIR /app
 RUN mkdir -p /app/.valkyrie && chown node:node /app/.valkyrie && chmod 700 /app/.valkyrie
-COPY research.js knowledge.js memory.js server.js telemetry.js agents.js investigation.js engine.js healthcheck.js ./
+COPY activity.js vectors.js forecast.js panels.js research.js knowledge.js memory.js server.js telemetry.js agents.js investigation.js engine.js healthcheck.js ./
 COPY map.js index.html app.js style.css ./
 USER 1000:1000
 ENV VALKYRIE_CONTAINER=1

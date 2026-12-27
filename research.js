@@ -29,7 +29,7 @@ function specialistFormat(tool,readings) {
   return schema(fields);
 }
 
-async function research(run,ask) {
+async function research(run,ask,searchComplete=()=>{}) {
   const {proposal,outcomes,probes}=run;
   const context={signals:probes.signals,impact:run.evidence.affected,
     recovered:outcomes.recovered,rolledBack:outcomes.rolledBack,
@@ -44,6 +44,7 @@ async function research(run,ask) {
   const query=first.query.trim();
   const evidence=kb.evidence(proposal,query);
   const sources=evidence.sources;
+  searchComplete();
   const prompt=[
     {role:'system',content:'Summarize the observed incident in one short sentence using the supplied evidence. Cite one relevant runbook ID from the list. Do not invent facts, instructions, or actions.'},
     {role:'user',content:JSON.stringify({context,query,sources})}
@@ -55,7 +56,12 @@ async function research(run,ask) {
 }
 
 function dossier(run) {
+  // Related incidents may share only one fault. Keep them distinct from
+  // exact classifier history and expose no free-form historical content.
+  const related=(run.similar||[]).filter(m=>!run.outcomes.recent.some(r=>r.id===m.id))
+    .slice(0,3).map(m=>({action:actions[m.action],status:m.status,shared:m.shared}));
   return {
+    ...(related.length?{related}:{}),
     sources:run.evidence.sources.map(({id,text})=>({id,text})),
     outcomes:run.outcomes.recent.map(({action,status,latency,errors})=>
       ({action:actions[action],status,latency,errors}))

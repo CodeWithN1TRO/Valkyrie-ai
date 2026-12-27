@@ -29,6 +29,8 @@ async function check() {
     assert.equal(runs[0].status,'Review');
     const closed=await call('/api/decision',{id:runs[0].id,approve:true,drift:false});
     assert.equal(closed.status,'Recovered');
+    const results=await call('/api/memory',{query:'worker overload'});
+    assert.ok(results.matches.some(match=>match.id===closed.id));
     const stats=await call('/api/telemetry');
     assert.ok(stats.requests>=2);
     const text=await call('/metrics',null,metricsKey);

@@ -35,6 +35,14 @@ jobs:
           python -m pip install --quiet mcp==1.29.0 playwright==1.55.0
           python mcp_smoke.py
           python smoke.py
+      - name: Save synthetic dashboard previews
+        uses: actions/upload-artifact@v4
+        with:
+          name: VALKYRIE-previews
+          path: |
+            desktop.png
+            mobile.png
+          retention-days: 7
       - name: Test Docker Compose and a disposable Kubernetes cluster
         if: success() || failure()
         env:

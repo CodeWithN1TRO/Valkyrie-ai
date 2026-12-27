@@ -2,6 +2,7 @@
 
 // A specialist can inspect only its own subsystem and run simulated trials.
 // Its finding is accepted only if it matches a measured threshold violation.
+const {monitorAgents}=require('./activity');
 const {actions} = require('./engine');
 const {research,dossier,specialistFormat}=require('./research');
 const {limits,services}=require('./knowledge');
@@ -100,10 +101,20 @@ async function specialist(role, run, ask, onRecheck) {
   }
 }
 
-async function coordinate(run, ask, {recheckSpecialists=false}={}) {
+async function coordinate(run, transport, {recheckSpecialists=false,onProgress}={}) {
   const rechecks={};
-  const results = await Promise.allSettled(roles.map(role=>
-    specialist(role,run,ask,recheckSpecialists ? ()=>{rechecks[role.name]='signal_mismatch';} : null)));
+  const {request:ask,finish,snapshot}=monitorAgents(transport,onProgress);
+  const results = await Promise.allSettled(roles.map(async role=>{
+    try {
+      const report=await specialist(role,run,ask,recheckSpecialists ?
+        ()=>{rechecks[role.name]='signal_mismatch';} : null);
+      finish(role.name,'accepted');
+      return report;
+    } catch (error) {
+      finish(role.name,'fallback');
+      throw error;
+    }
+  }));
   const findings = results.map((result,i)=>result.status==='fulfilled'
     ? result.value : {name:roles[i].name,unavailable:true,
       reason:result.reason instanceof RejectedReport ? result.reason.message :
@@ -118,8 +129,12 @@ async function coordinate(run, ask, {recheckSpecialists=false}={}) {
   // The generated explanation is untrusted display text.
   let reviewed=run;
   try {
-    reviewed={...run,...await research(run,ask)};
+    reviewed={...run,...await research(run,ask,()=>finish('Search','accepted'))};
+    finish('Brief','accepted');
   } catch {
+    const searching=snapshot().roles.some(r=>r.name==='Search' && r.state==='running');
+    if (searching) finish('Search','fallback');
+    finish('Brief',searching?'skipped':'fallback');
     events.push(['Runbook search','Using graph-ranked references without a generated brief.']);
   }
   let advisory;
@@ -127,13 +142,15 @@ async function coordinate(run, ask, {recheckSpecialists=false}={}) {
     advisory = await consult(run.proposal,run.probes,
       messages=>ask(messages,'Review'),evidence,dossier(reviewed),
       ()=>{rechecks.Review='failed_trial';});
+    finish('Review','accepted');
     const action = advisory.action===-1 ? 'Escalate' : actions[advisory.action];
     events.push([rechecks.Review?'Review adviser (rechecked)':'Review adviser',action+' — '+advisory.summary]);
   } catch {
+    finish('Review','fallback');
     events.push([rechecks.Review?'Review recheck failed':'Local model unavailable','No verified review. Using simulation only.']);
   }
   const trace = [...run.trace.slice(0,-1),...events,run.trace.at(-1)];
-  return {...reviewed,findings,advisory,rechecks,trace};
+  return {...reviewed,findings,advisory,rechecks,trace,activity:snapshot()};
 }
 
 module.exports = {coordinate};

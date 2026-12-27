@@ -14,14 +14,14 @@ async def smoke():
             assert init.serverInfo.name == "valkyrie-ai"
             await client.send_ping()
             listing = await client.list_tools()
-            assert len(listing.tools) == 4
+            assert len(listing.tools) == 5
             assert all(t.annotations.readOnlyHint for t in listing.tools)
             cases = (await client.call_tool("list_scenarios", {})).structuredContent["scenarios"]
             for case in cases:
-                for tool in ["inspect_incident", "simulate_recovery", "traffic_limits"]:
+                for tool in ["inspect_incident", "simulate_recovery", "traffic_limits", "forecast_failure"]:
                     r = await client.call_tool(tool, {"scenario": case})
                     assert not r.isError and r.structuredContent["scenario"] == case
-            print(f"{init.protocolVersion}: {len(cases)} scenarios, 4 tools, 16 calls passed")
+            print(f"{init.protocolVersion}: {len(cases)} scenarios, 5 tools, 21 calls passed")
 
 
 if __name__ == "__main__":

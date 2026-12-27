@@ -33,3 +33,29 @@ function openMemory(db) {
   };
 }
 module.exports={openMemory};
+
+// Exact cosine search over persisted, versioned vectors. Keeping a compact
+// projection here avoids loading full transcripts on each search.
+function openVectors(db) {
+  const vectors=require('./vectors');
+  db.exec(`CREATE TABLE IF NOT EXISTS memory_vectors(
+    id TEXT PRIMARY KEY REFERENCES runs(id) ON DELETE CASCADE,
+    version INTEGER NOT NULL, entry TEXT NOT NULL)`);
+  const version=1;
+  const put=db.prepare('INSERT OR REPLACE INTO memory_vectors VALUES(?,?,?)');
+  function index(run) {
+    const entry=vectors.encode(run);
+    if (entry) put.run(run.id,version,JSON.stringify(entry));
+  }
+  const missing=db.prepare(`SELECT r.data FROM runs r
+    LEFT JOIN memory_vectors v ON v.id=r.id AND v.version=?
+    WHERE r.status IN ('Recovered','Rolled back') AND v.id IS NULL`);
+  for (const row of missing.iterate(version)) index(JSON.parse(row.data));
+  const rows=db.prepare(`SELECT v.entry FROM runs r JOIN memory_vectors v ON v.id=r.id
+    WHERE v.version=? AND r.status IN ('Recovered','Rolled back') ORDER BY r.rowid DESC`);
+  function* entries() {
+    for (const row of rows.iterate(version)) yield JSON.parse(row.entry);
+  }
+  return {index,search:query=>vectors.search(entries(),query)};
+}
+module.exports.openVectors=openVectors;
