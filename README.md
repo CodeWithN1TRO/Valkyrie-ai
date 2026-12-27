@@ -4,19 +4,23 @@
 
 An overloaded checkout service starts dropping requests. Should you scale its workers, increase the connection pool, route around a bad payment service, or revert a cache change? VALKYRIE compares all four options under load, shows the evidence behind its recommendation, and waits for your decision. Everything runs against a simulated service.
 
+[Container quick start](SANDBOX.md) · [Verification runs](https://github.com/CodeWithN1TRO/Valkyrie-ai/actions/workflows/lab.yml)
+
 ## Run locally
 
 Use Node.js 24 or newer. The server uses built-in Node modules and SQLite. There are no npm dependencies or required AI keys.
 
 ```sh
-git clone https://github.com/CodeWithN1TRO/valkyrie-ai.git
-cd valkyrie-ai
+git clone https://github.com/CodeWithN1TRO/Valkyrie-ai.git
+cd Valkyrie-ai
 node server.js
 ```
 
 Open the full link printed in the terminal. Its fragment contains a temporary access token. Keep it private. The browser saves the token for the tab and removes it from the address bar. Each restart issues a new link. The lab binds to the local loopback interface and keeps reviews in `.valkyrie/lab.sqlite`.
 
 **Offline option** — Open `index.html` directly, keeping the scripts and stylesheet beside it. To bundle the offline version into one file, run `python build.py` with Python 3 and open `VALKYRIE.html`. This mode uses browser storage when available and skips the server and optional AI advisers.
+
+**Live monitoring** — The server dashboard reports process memory, uptime, API latency and error counts every three seconds. The checkout panels below it show simulated telemetry. To start the Docker Compose or local Kubernetes version and inspect Prometheus metrics, see the [sandbox guide](SANDBOX.md).
 
 ## Two-minute demo
 
@@ -111,6 +115,8 @@ npm run test:mcp
 | `mcp.js` | Read-only tool interface over standard input and output |
 | `evaluate.js` | Reproducible policy benchmark |
 | `server.js` | Loopback HTTP API, session access and SQLite persistence |
+| `telemetry.js` | Server measurements and Prometheus histograms |
+| `Dockerfile`, `compose.yaml`, `deploy/kind.yaml` | Disposable deployment options |
 | `app.js`, `index.html`, `style.css` | Shared offline and server dashboard |
 | `test.js`, `*.test.js`, `ui-test.js` | Simulator, API, model contracts and dashboard logic |
 
