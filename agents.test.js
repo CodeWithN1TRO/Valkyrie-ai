@@ -167,14 +167,35 @@ test('rejects partial, unscoped and incorrect diagnoses without forwarding prose
       return {...reply,...invalid};
     });
     assert.deepEqual(result.findings[0],{name:'Capacity',unavailable:true,reason});
-    assert.deepEqual(result.rechecks,reason==='signal_mismatch'?{Capacity:reason}:{});
+    assert.deepEqual(result.rechecks,{});
     assert.deepEqual(handoff.specialists,[{name:'Dependencies',faults:[]}]);
     assert.equal(result.status,'Review');
     assert.doesNotMatch(JSON.stringify(result),/sensitive details/);
   }
 });
 
-test('one recheck can correct a false alarm and failed action without replaying model text',async()=>{
+test('default retries only the failed action, withholding false alarms and rejected prose', async()=>{
+  const {ask}=scripted([1],1);
+  let diagnoses=0,reviews=0;
+  const result=await coordinate(newIncident(1),async(messages,role,format)=>{
+    const reply=await ask(messages,role,format);
+    if (role==='Dependencies' && reply.tool==='diagnosis') {
+      diagnoses++;
+      return {...reply,payments:'high',summary:'false alarm'};
+    }
+    if (role==='Review' && reply.tool==='report' && ++reviews===1)
+      return {...reply,action:0,summary:'bad advice'};
+    return reply;
+  });
+  assert.deepEqual([diagnoses,reviews],[1,2]);
+  assert.deepEqual(result.rechecks,{Review:'failed_trial'});
+  assert.equal(result.findings[1].reason,'signal_mismatch');
+  assert.equal(result.advisory.action,1);
+  assert.equal(result.status,'Review');
+  assert.doesNotMatch(JSON.stringify(result),/false alarm|bad advice/);
+});
+
+test('optional recheck can correct a false alarm and failed action without replaying model text',async()=>{
   const run=newIncident(1);
   const baseline=structuredClone(run);
   const {ask}=scripted([1],1);
@@ -188,7 +209,7 @@ test('one recheck can correct a false alarm and failed action without replaying 
     if (role==='Review' && reply.tool==='report' && ++reviews===1)
       return {...reply,action:0,summary:'discarded explanation'};
     return reply;
-  });
+  },{recheckSpecialists:true});
   assert.deepEqual(result.rechecks,{Dependencies:'signal_mismatch',Review:'failed_trial'});
   assert.deepEqual([diagnoses,reviews],[2,2]);
   assert.deepEqual(result.findings.map(r=>r.faults),[[1],[]]);
@@ -214,7 +235,7 @@ test('persistent contradictions or new tool requests stop after one recheck',asy
         return {...reply,workers:'normal'};
       }
       return reply;
-    });
+    },{recheckSpecialists:true});
     assert.deepEqual([diagnoses,reviews],[2,4]);
     assert.deepEqual(result.rechecks,{Capacity:'signal_mismatch',Review:'failed_trial'});
     assert.equal(result.findings[0].unavailable,true);
@@ -238,7 +259,7 @@ test('rechecks cover all label pairs with fixed examples independent of the inci
       }
       examples.push(messages);
       return reply;
-    });
+    },{recheckSpecialists:true});
     assert.deepEqual(result.rechecks,{Capacity:'signal_mismatch'});
     assert.deepEqual(result.findings[0].faults,i<2?[i]:[]);
     const prompt=examples.at(-1);

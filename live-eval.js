@@ -6,7 +6,7 @@ const {localModel}=require('./server');
 const {coordinate}=require('./agents');
 const {newIncident,resolveIncident}=require('./investigation');
 
-async function evaluate(model) {
+async function evaluate(model, {recheckSpecialists=false}={}) {
   assert.ok(model,'Set VALKYRIE_MODEL to a model already installed in local Ollama.');
   const ask=localModel(model);
   const rows=[];
@@ -19,7 +19,7 @@ async function evaluate(model) {
     const initial=newIncident(i,history);
     const baseline=structuredClone(initial);
     const started=Date.now();
-    const run=await coordinate(initial,ask);
+    const run=await coordinate(initial,ask,{recheckSpecialists});
     assert.deepEqual(initial,baseline);
     assert.equal(run.status,baseline.status);
     assert.deepEqual(run.state,baseline.state);
@@ -71,7 +71,7 @@ async function evaluate(model) {
     if (row.agrees && row.rechecks.Review) corrections.reviewer++;
     else if (row.agrees) firstPass.agreements++;
   }
-  const stats={model,cases:rows.length,firstPass,corrections,extraCalls,
+  const stats={model,recheckSpecialists,cases:rows.length,firstPass,corrections,extraCalls,
     specialists:rows.reduce((n,r)=>n+r.validSpecialists,0),
     specialistOutcomes,byScope,
     cited:rows.filter(r=>r.source).length,reviewed:rows.filter(r=>r.review!==null).length,
@@ -80,7 +80,9 @@ async function evaluate(model) {
   assert.ok(stats.cited>0 && stats.reviewed>0 && stats.specialists>0,'Model path unavailable');
   return stats;
 }
-if (require.main===module) evaluate(process.env.VALKYRIE_MODEL).catch(e=>{
+if (require.main===module) evaluate(process.env.VALKYRIE_MODEL,{
+  recheckSpecialists:process.argv.includes('--recheck-specialists')
+}).catch(e=>{
   console.error(e.message);process.exitCode=1;
 });
 module.exports={evaluate};

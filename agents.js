@@ -78,14 +78,14 @@ async function specialist(role, run, ask, onRecheck) {
     if (tool==='diagnosis') {
       const matches=report=>readings.every(({service},j)=>
         (report[service]==='high')===expected.includes(role.scope[j]));
-      if (!matches(reply)) {
+      if (!matches(reply) && onRecheck) {
         onRecheck();
         // Re-read the same sample in a clean context. Neither the rejected
         // prose nor a list of correct labels is supplied to the model.
         reply=await ask(secondOpinion(readings),role.name,format);
         validateReply(reply,tool,format);
-        if (!matches(reply)) throw new RejectedReport('signal_mismatch');
       }
+      if (!matches(reply)) throw new RejectedReport('signal_mismatch');
       return {name:role.name,tools,faults:expected,summary:reply.summary.trim()};
     }
     const evidence={tool};
@@ -100,10 +100,10 @@ async function specialist(role, run, ask, onRecheck) {
   }
 }
 
-async function coordinate(run, ask) {
+async function coordinate(run, ask, {recheckSpecialists=false}={}) {
   const rechecks={};
   const results = await Promise.allSettled(roles.map(role=>
-    specialist(role,run,ask,()=>{rechecks[role.name]='signal_mismatch';})));
+    specialist(role,run,ask,recheckSpecialists ? ()=>{rechecks[role.name]='signal_mismatch';} : null)));
   const findings = results.map((result,i)=>result.status==='fulfilled'
     ? result.value : {name:roles[i].name,unavailable:true,
       reason:result.reason instanceof RejectedReport ? result.reason.message :
