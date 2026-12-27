@@ -18,9 +18,24 @@ node server.js
 
 Open the full link printed in the terminal. Its fragment contains a temporary access token. Keep it private. The browser saves the token for the tab and removes it from the address bar. Each restart issues a new link. The lab binds to the local loopback interface and keeps reviews in `.valkyrie/lab.sqlite`.
 
-**Offline option** — Open `index.html` directly, keeping the scripts and stylesheet beside it. To bundle the offline version into one file, run `python build.py` with Python 3 and open `VALKYRIE.html`. This mode uses browser storage when available and skips the server and optional AI advisers.
+**Offline option** — From the latest successful [verification run](https://github.com/CodeWithN1TRO/Valkyrie-ai/actions/workflows/lab.yml), download **VALKYRIE-offline** under Artifacts and extract the HTML file. Alternatively, open `index.html` directly, keeping the scripts and stylesheet beside it. To bundle the offline version into one file, run `python build.py` with Python 3 and open `VALKYRIE.html`. This mode uses browser storage when available and skips the server and optional AI advisers.
 
 **Live monitoring** — The server dashboard reports process memory, uptime, API latency and error counts every three seconds. The checkout panels below it show simulated telemetry. To start the Docker Compose or local Kubernetes version and inspect Prometheus metrics, see the [sandbox guide](SANDBOX.md).
+
+## Trace an outage
+
+Run **Pool exhaustion**. The map marks the database as the direct fault. Following the dependency edges back to their callers shows why the cache, workers and checkout are impacted while payments remain normal. Select a service to read its measured signal and runbooks. Search for “connection pool” across all ten references or enter the runbook ID `DB-01`.
+
+Approve the simulated recovery, then switch between **At detection** and **Current state**. The map changes snapshots without rerunning the incident. Run the same scenario with **Triple traffic** enabled, then start it once more. **Prior outcomes at detection** now includes a recovery and a rollback.
+
+| Evidence | How VALKYRIE obtains it |
+| --- | --- |
+| Service impact | Traverse a five-node dependency graph in reverse from each out-of-range signal. The graph models the sandbox and does not discover a real cluster. |
+| Runbooks | Rank short, bundled operating notes with BM25 plus a boost for direct faults and affected callers. Explicit searches require a matching term. |
+| Incident memory | Query indexed SQLite outcomes by the classifier's nearest diagnosis, including rows older than the history panel. Show total recoveries and rollbacks, plus the last two examples of each. Declined and pending runs are excluded. Offline mode uses the browser's limited history. |
+| Local model brief | When enabled, the model chooses search terms, receives up to four documents, and generates a short explanation with an ID from the retrieved set. Select the citation to inspect the source. |
+
+The model may misinterpret a valid document. A citation must refer to a retrieved runbook relevant to the measured fault. A keyword match for a compound failure cannot introduce a second fault. This check does not verify every claim in the explanation. No generated text becomes a runbook or authorizes a change.
 
 ## Two-minute demo
 
@@ -36,8 +51,28 @@ Each run starts from a fresh baseline. Inspect previous runs in the history pane
 
 ## How a decision works
 
+```mermaid
+flowchart TD
+    A[Simulated incident] --> B[Measure signals]
+    B --> C[Trace affected callers]
+    B --> D[Retrieve prior outcomes]
+    B --> E[Compare recovery trials]
+    C --> F[Retrieve relevant runbooks]
+    D --> F
+    F --> G[Optional local AI brief]
+    E --> H{Single fix passes?}
+    H -->|No| I[Escalate and show pairs]
+    H -->|Yes| J[Operator review]
+    G -. Advice only .-> J
+    J -->|Approve| K[Verify simulation]
+    J -->|Decline| L[Leave unchanged]
+    K -->|Pass| M[Record recovery]
+    K -->|Fail| N[Restore snapshot]
+```
+
+
 1. **Observe.** A capacity model calculates worker load, pool utilization, payment losses, cache misses, latency and error rate.
-2. **Diagnose.** A five-nearest-neighbours classifier matches the four signals to 84 synthetic examples. The investigator inspects outliers and retrieves previous successful recoveries with the same diagnosis.
+2. **Diagnose.** A five-nearest-neighbours classifier matches the four signals to 84 synthetic examples. The investigator inspects outliers and retrieves prior recoveries and rollbacks with the same nearest diagnosis.
 3. **Simulate.** Each candidate runs against a separate state copy at current traffic and 10% higher traffic. Both trials must have latency below 350 ms and errors below 1%.
 4. **Review.** The operator can approve or decline one pending plan. The server rechecks the stored state. A conditional database update prevents simultaneous decisions from closing a review twice.
 5. **Verify.** Check the new sample, then commit the simulated change or restore the original snapshot.
@@ -61,16 +96,47 @@ At +10%, the gate turns 40 failed attempts into escalations. With steady traffic
 
 ## Optional local investigation agents
 
-With Ollama running locally and a downloaded chat model that supports JSON, set `VALKYRIE_MODEL` to its installed model name before starting the server. For example, in PowerShell, if you already have `qwen3:4b` locally:
+The default dashboard runs without AI keys or model downloads. To use local generation, start [Ollama](https://ollama.com/) and use these commands in PowerShell. The first command downloads model weights if needed.
 
 ```powershell
-$env:VALKYRIE_MODEL = "qwen3:4b"
+ollama pull qwen2.5:1.5b
+$env:VALKYRIE_MODEL = "qwen2.5:1.5b"
 node server.js
 ```
 
-The server runs two specialist conversations concurrently using the same model. Capacity checks worker and database saturation. Dependencies checks payment failures and cache misses. Each specialist must request measurements and simulate suspected fixes. Unsupported findings are dropped. Only validated fault indices pass to the reviewer, which can request signals, historical outcomes and stress tests.
+On macOS or Linux, run `VALKYRIE_MODEL=qwen2.5:1.5b node server.js` once the same model is available. The server calls Ollama on loopback. The Compose image runs the deterministic sandbox by default.
 
-Each specialist gets up to three turns. The reviewer gets up to four. Each model request times out after 15 seconds. Unavailable roles fall back to simulator evidence. The dashboard labels model commentary separately and includes it in the JSON export. A reviewer's suggestion is advisory. Only the deterministic gate can offer an action and only the operator can approve it.
+Two specialist conversations share the model. Capacity checks worker and database saturation. Dependencies checks payment loss and cache misses. Each specialist requests measurements and, for flagged readings, simulated fixes. The model identifies faults by name. The server independently rejects findings that disagree with telemetry. If a role fails, the rest of the investigation can proceed.
+
+A search call retrieves graph-ranked runbooks, followed by a cited brief. The reviewer receives numeric findings, the retrieved texts and measured outcomes without past model prose. It checks signals and stress trials. Each model request times out after 30 seconds. An unavailable model or invalid reply falls back to simulation. Even a valid recommendation is advisory. Only the deterministic gate can offer an action and only the operator can approve it.
+
+### Evaluate the model
+
+With `VALKYRIE_MODEL` set and the model available, run `npm run evaluate:live`. The [live evaluation workflow](https://github.com/CodeWithN1TRO/Valkyrie-ai/actions/workflows/model.yml) runs the same code with a temporary loopback model, using only synthetic incidents. The result fields have the following meanings.
+
+- `validSpecialists` counts the reports with the correct fault indices, out of two.
+- `source` is the validated citation ID or null when no valid brief was returned.
+- `recommendation` gives the action name when a report passes validation.
+- `review` is the index of a passing simulated action, -1 for an escalation recommendation, or null for a rejected or missing report.
+- `agrees` compares that recommendation with the deterministic plan. It measures agreement, not production accuracy.
+
+The test independently verifies that the model leaves the proposed action, service state and approval status unchanged. It runs one example per scenario. For the four single faults it seeds one prior outcome, including a rollback for payment loss. The compound case starts without a prior outcome. The generated summary is never scored as a successful recovery.
+
+### Measured results · Qwen2.5 1.5B
+
+The [named-action run](https://github.com/CodeWithN1TRO/Valkyrie-ai/actions/runs/52077939678) used Ollama 0.6.8 and model digest prefix `65ec06548149`. Timings measure one entire investigation on the hosted runner.
+
+| Scenario | Source | Accepted specialist reports | Validated recommendation | Time |
+| --- | --- | ---: | --- | ---: |
+| Checkout overload | WK-01 | 0/2 | Scale checkout to six replicas | 42.5 s |
+| Pool exhaustion | DB-01 | 0/2 | No valid review. Simulator fallback | 40.2 s |
+| Payment outage | PY-01 | 0/2 | Switch to standby | 34.1 s |
+| Cache regression | CA-01 | 1/2 | Roll back cache policy | 39.0 s |
+| Compound failure | WK-01 | 0/2 | Escalate | 50.2 s |
+
+The [earlier numeric-action run](https://github.com/CodeWithN1TRO/Valkyrie-ai/actions/runs/52077198223) produced one matching recommendation out of five and four accepted specialist reports out of ten. The named version produced four matching recommendations but only one accepted specialist report. Both runs returned five in-scope citations. The prompts and response formats changed together, so these small runs cannot isolate a causal effect. These are validation counts on synthetic inputs, not an accuracy estimate for real services.
+
+**Known limitation:** the small model frequently fails specialist validation. A missing or invalid report is displayed as unavailable. The reviewer can still use the measured signals and trial results. A successful workflow means the model ran and the safeguards held, not that all AI answers were correct.
 
 ## Read-only MCP server
 
@@ -111,6 +177,9 @@ npm run test:mcp
 | --- | --- |
 | `engine.js` | Synthetic telemetry, classification, trial comparison and rollback |
 | `investigation.js` | Evidence collection, similar incidents and bounded model loop |
+| `knowledge.js`, `map.js` | Dependency traversal, runbook search and interactive inspection |
+| `memory.js` | Indexed recall of prior verified outcomes |
+| `research.js`, `live-eval.js` | Structured generation, citation checks and live evaluation |
 | `agents.js` | Concurrent specialists and validated reviewer handoff |
 | `mcp.js` | Read-only tool interface over standard input and output |
 | `evaluate.js` | Reproducible policy benchmark |
