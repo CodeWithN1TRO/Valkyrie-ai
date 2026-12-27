@@ -1,10 +1,14 @@
 # VALKYRIE
 
-**An incident-response lab for testing recovery decisions before applying them.**
+**A local incident-response lab for testing how AI agents investigate outages and recommend fixes.**
 
 An overloaded checkout service starts dropping requests. Should you scale its workers, increase the connection pool, route around a bad payment service, or revert a cache change? VALKYRIE compares all four options under load, shows the evidence behind its recommendation, and waits for your decision. Everything runs against a simulated service.
 
-[Container quick start](SANDBOX.md) · [Model evaluation](#evaluate-the-model) · [Verification runs](https://github.com/CodeWithN1TRO/Valkyrie-ai/actions/workflows/lab.yml)
+[What changed in 0.6](#forecast-search-and-live-progress) · [Container quick start](SANDBOX.md) · [Model evaluation](#evaluate-the-model) · [Verification runs](https://github.com/CodeWithN1TRO/Valkyrie-ai/actions/workflows/lab.yml)
+
+![Pool exhaustion in the offline dashboard with a ten-minute forecast, two verified outcomes and a dependency map](docs/dashboard.png)
+
+[Mobile view](docs/mobile.png) · [v0.6.0 verification](https://github.com/CodeWithN1TRO/Valkyrie-ai/actions/runs/52139406718)
 
 ## Run locally
 
@@ -20,7 +24,21 @@ Open the full link printed in the terminal. Its fragment contains a temporary ac
 
 **Offline option** — From the latest successful [verification run](https://github.com/CodeWithN1TRO/Valkyrie-ai/actions/workflows/lab.yml), download **VALKYRIE-offline** under Artifacts and extract the HTML file. Alternatively, open `index.html` directly, keeping the scripts and stylesheet beside it. To bundle the offline version into one file, run `python build.py` with Python 3 and open `VALKYRIE.html`. This mode uses browser storage when available and skips the server and optional AI advisers.
 
-**Live monitoring** — The server dashboard reports process memory, uptime, API latency and error counts every three seconds. The checkout panels below it show simulated telemetry. To start the Docker Compose or local Kubernetes version and inspect Prometheus metrics, see the [sandbox guide](SANDBOX.md).
+**Live monitoring** — The server dashboard reports process memory, uptime, API latency and error counts every three seconds. When a model is enabled, a separate event stream tracks its work. The checkout panels below it show simulated telemetry. To start the Docker Compose or local Kubernetes version and inspect Prometheus metrics, see the [sandbox guide](SANDBOX.md).
+
+## Forecast, search and live progress
+
+**Predict the next failure.** Run **Checkout overload** and switch the forecast between **Current state** and **After proposed fix**. At 5% growth per minute, six workers pass the short stress test, but the model projects an error rate of 1.1% at 6m 10s, around 573 requests per second. Set growth to zero to compare. The graph draws latency in milliseconds. A vertical marker shows the first sample where latency reaches 350 ms or errors reach 1%, whichever comes first.
+
+The forecast evaluates 121 samples, including the starting point and the ten-minute endpoint. Each minute adds a constant percentage of starting traffic. It holds all other inputs fixed. A zero-second breach means the starting state already fails. No breach only covers this horizon. This is a scenario projection under a chosen traffic ramp, with no external telemetry or learned demand model. Forecast settings never affect the approval test.
+
+**Find a similar incident.** Approve **Payment outage** and **Checkout overload**, then launch **Compound failure**. Incident memory can retrieve both outcomes even though the classifier selects one nearest diagnosis. Expand a result to inspect its verified action, timestamp, latency, errors and shared evidence. Search for `card processor` to find payments, `SQL connections` for the database or `rolled back` to inspect failed recoveries. Clear the field to restore the ranking saved at detection.
+
+The built-in encoder maps telemetry and a small domain vocabulary into nine dimensions. Four represent the services, two capture latency and error breaches, one captures simultaneous faults and two represent recovery or rollback. Search ranks by exact cosine similarity and returns at most five results, breaking ties by recency. An explicit service or outcome must match. Scores express similarity on these axes. Unknown vocabulary can return no matches.
+
+SQLite stores versioned vectors alongside closed runs and backfills older verified outcomes on startup. Each decision and its vector commit together. Search scans the vectors, so cost grows linearly with verified history. Offline mode computes the same ranking over retained browser records. The reviewer can see up to three related outcomes beyond the existing diagnosis history, without receiving historical model prose.
+
+**Watch a live investigation.** [Enable the optional local model](#optional-local-investigation-agents) and run an incident. Capacity and Dependencies start together. Search, Brief and Review follow. The activity panel updates on each model call and validation result. It shows call counts and elapsed time at the last transition. A fallback keeps invalid advice out of the decision. Reload during a run to reconnect. Completed activity is saved with the incident. Offline mode and simulator-only runs make no model calls.
 
 ## Trace an outage
 
@@ -32,7 +50,7 @@ Approve the simulated recovery, then switch between **At detection** and **Curre
 | --- | --- |
 | Service impact | Traverse a five-node dependency graph in reverse from each out-of-range signal. The graph models the sandbox and does not discover a real cluster. |
 | Runbooks | Rank short, bundled operating notes with BM25 plus a boost for direct faults and affected callers. Explicit searches require a matching term. |
-| Incident memory | Query indexed SQLite outcomes by the classifier's nearest diagnosis, including rows older than the history panel. Show total recoveries and rollbacks, plus the last two examples of each. Declined and pending runs are excluded. Offline mode uses the browser's limited history. |
+| Prior outcomes | Query indexed SQLite outcomes by the classifier's nearest diagnosis, including rows older than the history panel. Show total recoveries and rollbacks, plus the last two examples of each. Declined and pending runs are excluded. Offline mode uses the browser's limited history. |
 | Local model brief | When enabled, the model chooses search terms, receives up to four documents, and generates a short explanation with an ID from the retrieved set. Select the citation to inspect the source. |
 
 The model may misinterpret a valid document. A citation must refer to a retrieved runbook relevant to the measured fault. A keyword match for a compound failure cannot introduce a second fault. This check does not verify every claim in the explanation. No generated text becomes a runbook or authorizes a change.
@@ -47,7 +65,7 @@ The model may misinterpret a valid document. A citation must refer to a retrieve
 | Enable **Triple traffic** before approval | Verification fails and restores the degraded snapshot. A rollback does not resolve the underlying incident. |
 | Select **Compound failure** | No single action passes. Compare the six paired experiments at +10% and +100% traffic. The case stays escalated. |
 
-Each run starts from a fresh baseline. Inspect previous runs in the history panel and export them as JSON. The server shows the latest 100 runs and retains older rows locally. Offline mode keeps up to 30 runs. Browser storage may be unavailable for file URLs.
+Each run starts from a fresh baseline. Inspect previous runs in the history panel and export them as JSON. The server shows the latest 100 runs and retains older rows locally for retrieval. Offline mode keeps up to 30 runs. Browser storage may be unavailable for file URLs.
 
 ## How a decision works
 
@@ -134,15 +152,15 @@ The test independently verifies that the model leaves the proposed action, servi
 
 ### Measured results · Qwen2.5 1.5B
 
-The [default evaluation](https://github.com/CodeWithN1TRO/Valkyrie-ai/actions/runs/52117063773) used Ollama 0.6.8 and model digest prefix `65ec06548149`. Each row covers one synthetic incident. Timings include the complete investigation on the hosted runner.
+The [v0.6.0 evaluation](https://github.com/CodeWithN1TRO/Valkyrie-ai/actions/runs/52139406731) used Ollama 0.6.8 and model digest prefix `65ec06548149`. Each row covers one synthetic incident. Timings include the complete investigation on the hosted runner. The monitor recorded 52 model calls and 77 state transitions across the five incidents, including one completion event for each role in each incident.
 
 | Scenario | Source | Capacity | Dependencies | Reviewer recommendation | Time |
 | --- | --- | --- | --- | --- | ---: |
-| Checkout overload | WK-01 | Accepted | Rejected | Scale checkout to 6 replicas | 29.4 s |
-| Pool exhaustion | DB-01 | Accepted | Rejected | Restore the 56-slot connection pool (rechecked) | 32.8 s |
-| Payment outage | PY-01 | Rejected | Accepted | Switch payments to the standby route | 26.8 s |
-| Cache regression | CA-01 | Rejected | Accepted | Roll back the cache policy | 28.8 s |
-| Compound failure | WK-01 | Accepted | Accepted | Escalate | 37.1 s |
+| Checkout overload | WK-01 | Accepted | Rejected | Scale checkout to 6 replicas | 42.0 s |
+| Pool exhaustion | DB-01 | Accepted | Rejected | Restore the 56-slot connection pool (rechecked) | 40.8 s |
+| Payment outage | PY-01 | Rejected | Accepted | Switch payments to the standby route | 35.5 s |
+| Cache regression | CA-01 | Rejected | Accepted | Roll back the cache policy | 35.9 s |
+| Compound failure | WK-01 | Accepted | Accepted | Escalate | 51.0 s |
 
 **The reviewer matched the simulator on four of five first attempts.** For pool exhaustion, the first choice failed its trial. After one recheck the reviewer selected the 56-slot pool, bringing agreement to five of five. The operator still decides whether to apply a simulated fix.
 
@@ -162,7 +180,7 @@ Every run used the same five scenarios. Two specialists reported per scenario. A
 | [Recheck with examples](https://github.com/CodeWithN1TRO/Valkyrie-ai/actions/runs/52116323577) | 6/10 | 5/5 | 5/5 | 5 |
 | [Reviewer recheck only](https://github.com/CodeWithN1TRO/Valkyrie-ai/actions/runs/52117063773) | 6/10 | 5/5 | 5/5 | 1 |
 
-Each experiment with specialist retries spent four additional calls on false alarms and corrected none. The default keeps only the reviewer recheck. Follow the links for the logs and exact code used in each experiment.
+Each experiment with specialist retries spent four additional calls on false alarms and corrected none. The default keeps only the reviewer recheck. The v0.6.0 rerun reproduced the same scores. Follow the links for the logs and exact code used in each experiment.
 
 These five examples were also used to refine the prompts. The tool describes each reading’s position relative to its limit, and the reviewer sees the simulator’s pass and fail results. The scores measure how well the agents use that evidence. They cannot establish production accuracy or the truth of every generated explanation.
 
@@ -188,6 +206,7 @@ Example client configuration (replace the path with your absolute checkout path 
 | `list_scenarios` | None | Scenario names and target limits |
 | `inspect_incident` | `scenario` | Telemetry and nearest class |
 | `simulate_recovery` | `scenario`, optional `increase` from 0 to 100 | Trial outcomes and any paired experiments |
+| `forecast_failure` | `scenario`, optional `growth` from 0 to 20, `preview` boolean | Ten-minute projection, first breach and minute samples. Defaults to 5% growth and the proposed fix when available. |
 | `traffic_limits` | `scenario` | Maximum passing extra traffic for each single fix at 1% increments |
 
 Try asking the client “For Compound failure, which pair passes at 10% extra traffic? Does it still work at 100%?” The server only simulates changes. It has no write tools.
@@ -201,12 +220,16 @@ npm run test:mcp
 
 ## Development
 
+The [v0.6.0 checks](https://github.com/CodeWithN1TRO/Valkyrie-ai/actions/runs/52139406718) passed 37 automated tests, 16 simulator cases and 21 calls through an independent MCP client. Browser checks covered desktop and mobile layouts, search, forecast controls and rejoining a live investigation while two scripted provider requests were pending. Docker Compose and Kubernetes checks verified that a pending review survived a restart and that its approved outcome became searchable.
+
 | File | Purpose |
 | --- | --- |
 | `engine.js` | Synthetic telemetry, classification, trial comparison and rollback |
 | `investigation.js` | Evidence collection, similar incidents and bounded model loop |
 | `knowledge.js`, `map.js` | Dependency traversal, runbook search and interactive inspection |
-| `memory.js` | Indexed recall of prior verified outcomes |
+| `memory.js`, `vectors.js` | SQLite storage, concept vectors and cosine retrieval |
+| `forecast.js`, `panels.js` | Time to first breach, forecast chart, incident search and progress display |
+| `activity.js` | Per-role timings and authenticated server-sent events |
 | `research.js`, `live-eval.js` | Structured generation, citation checks and live evaluation |
 | `agents.js` | Concurrent specialists and validated reviewer handoff |
 | `mcp.js` | Read-only tool interface over standard input and output |

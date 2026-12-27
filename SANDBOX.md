@@ -56,6 +56,13 @@ The server dashboard refreshes every three seconds. Pausing updates leaves the s
 
 Probes, static assets and monitoring calls are excluded. Counters reset when the server restarts. Incident history is persisted separately.
 
+## Operator API
+
+Use the same operator session as the dashboard. Keep the bearer token in the Authorization header. The monitoring key does not authorize these endpoints.
+
+- `POST /api/memory` accepts a JSON object such as `{"query":"card failures"}`. The query must be a nonempty string of up to 200 characters. Results include up to five verified outcomes with shared concepts and cosine scores. The server does not save search text.
+- `GET /api/activity` streams server-sent events for model investigations. The first frame contains the current snapshot or null. Subsequent frames carry a run ID, scenario name, phase and role measurements. A failed run can send only its phase. The stream omits prompts, generated content and provider errors. A slow or reconnecting client receives the latest snapshot. Pausing the three-second server metrics refresh leaves agent events active.
+
 ## Health and Prometheus
 
 `GET /healthz` checks process responsiveness. `GET /readyz` also queries SQLite. Both return a simple status without credentials. The two authenticated endpoints use separate bearer keys.
