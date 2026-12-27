@@ -6,18 +6,19 @@ const engine = typeof module === 'undefined'
   ? { inject, decide, actions, faults, signals, observe, plan, apply, healthy }
   : require('./engine.js');
 
+const kb = typeof module==='undefined' ? knowledge : require('./knowledge');
+
 function investigate(state, history = []) {
   const proposal = engine.plan(state);
   if (!proposal) throw Error('Healthy workload');
   const { before, hypothesis, trials, choice } = proposal;
-  const outliers = before.features.flatMap((value, i) =>
-    value > [.85, .85, 0, .30][i] ? [i] : []);
-  const similar = history.filter(r => r.status === 'Recovered'
-    && r.proposal.hypothesis === hypothesis);
-  const memory = similar.length
-    ? similar.length + ' similar recoveries. Last verified fix: ' +
-      similar[0].proposal.choice.action + '.'
-    : 'No verified recovery for this diagnosis yet.';
+  const evidence=kb.evidence(proposal);
+  const outliers=before.features.flatMap((v,i)=>v>kb.limits[i]?[i]:[]);
+  const outcomes=typeof history==='function'?history(hypothesis):kb.recall(history,hypothesis);
+  const last=outcomes.recent.find(item=>item.status==='Recovered');
+  const memory=(last ? outcomes.recovered+' similar recoveries. Last verified fix: '+
+    engine.actions[last.action]+'.' : 'No verified recovery for this diagnosis yet.')+
+    (outcomes.rolledBack?' Previous rollbacks: '+outcomes.rolledBack+'.':'');
   const probes = {
     signals: outliers.map(i => engine.signals[i] + ' at ' +
       Math.round(before.features[i] * 100) + '%').join(' · ') || 'No isolated signal.',
@@ -48,15 +49,15 @@ function investigate(state, history = []) {
       : 'No pair passed the stress test.';
     trace.splice(-1,0,['Paired experiments',summary]);
   }
-  return {trace, probes, proposal};
+  return {trace, probes, proposal, evidence, outcomes};
 }
 
 // The caller supplies a local model transport so protocol tests can run offline.
-async function consult(proposal, probes, ask, specialists = []) {
+async function consult(proposal, probes, ask, specialists = [], references = {}) {
   const messages = [
     {role: 'system', content: 'Investigate a simulated checkout incident. Return one JSON object per turn. First request evidence with {"tool":"signals"}, {"tool":"history"}, or {"tool":"stress"}. Each tool is read-only, one use each. After checking signals and stress, return {"tool":"report","action":0,"summary":"brief explanation"}. action is the numeric index of a passing change, or -1 to escalate. Never invent evidence.'},
     {role: 'user', content: JSON.stringify({ms:proposal.before.ms, errorPct:proposal.before.error,
-      specialists, actions:engine.actions, limits:'latency < 350 ms and errors < 1% at both loads'})}
+      specialists, references, actions:engine.actions, limits:'latency < 350 ms and errors < 1% at both loads'})}
   ];
   const used = new Set();
   for (let turn = 0; turn < 4; turn++) {
@@ -73,7 +74,9 @@ async function consult(proposal, probes, ask, specialists = []) {
     if (!['signals','stress','history'].includes(tool) || used.has(tool))
       throw Error('Invalid tool');
     used.add(tool);
-    const result = tool === 'stress' ? proposal.trials : probes[tool];
+    const result = tool === 'stress' ? proposal.trials.map(t=>({
+      index:t.i,pass:t.pass,ms:t.stress.ms,errorPct:t.stress.error
+    })) : probes[tool];
     messages.push({role:'assistant', content:JSON.stringify({tool})},
       {role:'user', content:JSON.stringify({tool, result})});
   }
@@ -82,11 +85,11 @@ async function consult(proposal, probes, ask, specialists = []) {
 
 function newIncident(index, history = []) {
   const original = index === 4 ? {...engine.inject(0),loss:.38} : engine.inject(index);
-  const {proposal,trace,probes} = investigate(original,history);
+  const {proposal,trace,probes,evidence,outcomes} = investigate(original,history);
   return {
     id:crypto.randomUUID(), time:new Date().toISOString(),
     name:engine.faults[index] || 'Compound failure', original, state:{...original},
-    proposal, trace, probes, status:proposal.choice ? 'Review' : 'Escalated'
+    proposal, trace, probes, evidence, outcomes, status:proposal.choice ? 'Review' : 'Escalated'
   };
 }
 

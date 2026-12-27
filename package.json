@@ -1,6 +1,6 @@
 {
   "name": "valkyrie-ai",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "engines": {
     "node": ">=24"
@@ -8,7 +8,8 @@
   "scripts": {
     "start": "node server.js",
     "build": "python build.py",
-    "test": "node test.js && node --test agents.test.js server.test.js mcp.test.js telemetry.test.js deploy.test.js && python build.py && node ui-test.js",
+    "test": "node test.js && node --test agents.test.js knowledge.test.js server.test.js mcp.test.js telemetry.test.js deploy.test.js && python build.py && node ui-test.js",
+    "evaluate:live": "node live-eval.js",
     "evaluate": "node evaluate.js",
     "test:mcp": "python mcp_smoke.py"
   }

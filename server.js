@@ -6,6 +6,8 @@ const {randomBytes} = require('node:crypto');
 const {DatabaseSync} = require('node:sqlite');
 const {newIncident, resolveIncident} = require('./investigation');
 const {telemetry} = require('./telemetry');
+const {responseFormat}=require('./research');
+const {openMemory}=require('./memory');
 const {coordinate} = require('./agents');
 
 const fail = (status, message) => { throw Object.assign(Error(message), {status}); };
@@ -24,11 +26,11 @@ async function body(req) {
 }
 
 function localModel(model) {
-  return async messages => {
+  return async (messages,role,format) => {
     const r = await fetch('http://127.0.0.1:11434/api/chat', {
       method:'POST', headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({model,messages,stream:false,format:'json',options:{temperature:0,num_predict:240}}),
-      redirect:'error', signal:AbortSignal.timeout(15000)
+      body:JSON.stringify({model,messages,stream:false,format:format??responseFormat(messages,role),options:{temperature:0,num_predict:180,num_ctx:4096}}),
+      redirect:'error', signal:AbortSignal.timeout(30000)
     });
     if (!r.ok) throw Error('Model unavailable');
     return JSON.parse((await r.json()).message.content);
@@ -40,10 +42,11 @@ function createService(filename, ask = null) {
   db.exec(`PRAGMA busy_timeout=3000;
     CREATE TABLE IF NOT EXISTS runs(id TEXT PRIMARY KEY, status TEXT NOT NULL, data TEXT NOT NULL);
     CREATE UNIQUE INDEX IF NOT EXISTS single_review ON runs(status) WHERE status='Review';`);
+  const recall=openMemory(db);
   const monitor = telemetry();
   const metricsKey = randomBytes(32).toString('hex');
   const token = randomBytes(32).toString('hex');
-  const files = new Map(['index.html','engine.js','investigation.js','app.js','style.css'].map(file =>
+  const files = new Map(['index.html','engine.js','knowledge.js','investigation.js','app.js','style.css'].map(file =>
     ['/'+file,readFileSync(join(__dirname,file),'utf8')]));
   files.set('/index.html', files.get('/index.html').replace('data-mode="offline"', 'data-mode="server"'));
   const recent = () => db.prepare('SELECT data FROM runs ORDER BY rowid DESC LIMIT 100')
@@ -98,7 +101,7 @@ function createService(filename, ask = null) {
         if (planning || current()) fail(409,'Finish the active investigation first.');
         planning=true;
         try {
-          const initial = newIncident(input.scenario,recent());
+          const initial = newIncident(input.scenario,recall);
           const run = ask ? await coordinate(initial,ask) : initial;
           if (current()) fail(409,'A second investigation is active.');
           db.prepare('INSERT INTO runs VALUES(?,?,?)').run(run.id,run.status,JSON.stringify(run));

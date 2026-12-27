@@ -3,6 +3,7 @@
 // A specialist can inspect only its own subsystem and run simulated trials.
 // Its finding is accepted only if it matches a measured threshold violation.
 const {actions, faults} = require('./engine');
+const {research,dossier}=require('./research');
 const {consult} = require('./investigation');
 const roles = [
   {name:'Capacity', scope:[0,1], metric:'worker utilization and connection pool saturation'},
@@ -52,17 +53,25 @@ async function coordinate(run, ask) {
   ]);
   // Hand off only validated numeric fault indices. Free text stays out of prompts.
   const evidence = findings.filter(f=>!f.unavailable).map(({name,faults})=>({name,faults}));
+  // The reviewer gets retrieved documents and measured outcomes only.
+  // The generated explanation is untrusted display text.
+  let reviewed=run;
+  try {
+    reviewed={...run,...await research(run,ask)};
+  } catch {
+    events.push(['Runbook search','Using graph-ranked references without a generated brief.']);
+  }
   let advisory;
   try {
     advisory = await consult(run.proposal,run.probes,
-      messages=>ask(messages,'Review'),evidence);
+      messages=>ask(messages,'Review'),evidence,dossier(reviewed));
     const action = advisory.action===-1 ? 'Escalate' : actions[advisory.action];
     events.push(['Review adviser',action+' — '+advisory.summary]);
   } catch {
     events.push(['Local model unavailable','No verified review. Using simulation only.']);
   }
   const trace = [...run.trace.slice(0,-1),...events,run.trace.at(-1)];
-  return {...run,findings,advisory,trace};
+  return {...reviewed,findings,advisory,trace};
 }
 
 module.exports = {coordinate};
