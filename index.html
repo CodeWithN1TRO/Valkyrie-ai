@@ -8,6 +8,21 @@
 <div class="row"><div><small>OPERATIONS &nbsp; / &nbsp; SANDBOX 01</small><h1>Incident lab</h1></div>
 <nav><select id="scenario" aria-label="Failure scenario"></select><button class="primary" id="launch">Run incident</button></nav></div>
 <p id="notice" role="status" hidden></p>
+<section id="runtime" hidden aria-label="Live VALKYRIE server metrics">
+  <div class="row"><h2>Lab server</h2><div class="row">
+    <small id="freshness">Connecting…</small>
+    <button id="pause" type="button">Pause updates</button>
+  </div></div>
+  <div class="runtime-stats">
+    <div><small>Memory · RSS</small><output id="ram">—</output></div>
+    <div><small>API calls</small><output id="calls">—</output></div>
+    <div><small>In progress</small><output id="active">—</output></div>
+    <div><small>API p95 · 60s</small><output id="p95">—</output></div>
+    <div><small>Server errors</small><output id="failures">—</output></div>
+    <div><small>Uptime</small><output id="uptime">—</output></div>
+  </div>
+</section>
+<div class="row section-label"><small>SIMULATED CHECKOUT</small><small>Targets &lt; 350 ms · &lt; 1% errors</small></div>
 <div class="metrics" id="metrics"></div>
 <div class="grid"><section><div class="row"><h2>Checkout latency</h2><small>SIMULATED · 5s / SAMPLE</small></div>
 <svg id="chart" viewBox="0 0 540 184" role="img" aria-label="Simulated checkout latency in milliseconds"></svg>

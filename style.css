@@ -45,3 +45,23 @@ button:focus-visible, select:focus-visible,summary:focus-visible{outline:2px sol
 #paired h3 { font-size:15px; margin:0 0 5px }
 #paired #pairs { border:0; padding:0 }
 #pairs .row { font-size:13px; overflow-wrap:anywhere }
+
+#runtime { margin-top:18px; background:linear-gradient(105deg,#12212a,#121721 70%); padding:16px 20px }
+#pause { font-size:12px; padding:6px 10px }
+.runtime-stats { display:grid; grid-template-columns:repeat(6,1fr); gap:14px; margin-top:14px }
+.runtime-stats div { border-left:1px solid #33404d; padding-left:16px }
+.runtime-stats div:first-child { border:none; padding-left:0 }
+.runtime-stats output { display:block; margin-top:4px; font-size:17px; font-variant-numeric:tabular-nums }
+.section-label { margin-top:22px }
+.metrics { margin-top:10px }
+@media(max-width:840px) {
+  .runtime-stats { grid-template-columns:repeat(3,1fr) }
+  .runtime-stats div:nth-child(4) { border:0; padding-left:0 }
+}
+@media(max-width:500px) {
+  #runtime { padding:14px }
+  .runtime-stats { gap:10px }
+  .runtime-stats div { border:0; padding:0 }
+  .runtime-stats output { font-size:14px }
+  .runtime-stats small { font-size:10px }
+}

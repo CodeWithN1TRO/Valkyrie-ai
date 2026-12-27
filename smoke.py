@@ -1,8 +1,9 @@
 from pathlib import Path
+from shutil import which
 from playwright.sync_api import sync_playwright
 
 with sync_playwright() as p:
-    browser = p.chromium.launch()
+    browser = p.chromium.launch(executable_path=which('google-chrome'))
     page = browser.new_page()
     errors = []
     page.on('pageerror', lambda e: errors.append(str(e)))
@@ -12,6 +13,10 @@ with sync_playwright() as p:
         page.click('#launch',timeout=2000)
         if i == 4:
             assert page.inner_text('#status') == 'Escalated'
+            assert page.is_visible('#paired')
+            assert page.locator('#pairs .good').count() == 1
+            page.locator('#traffic').press('End')
+            assert page.locator('#pairs .good').count() == 0
             break
         assert page.is_disabled('#launch')
         page.click('#yes',timeout=2000)

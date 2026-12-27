@@ -1,10 +1,11 @@
 'use strict';
 const http = require('node:http');
-const {readFileSync, mkdirSync} = require('node:fs');
+const {readFileSync, mkdirSync, writeFileSync, renameSync} = require('node:fs');
 const {join} = require('node:path');
 const {randomBytes} = require('node:crypto');
 const {DatabaseSync} = require('node:sqlite');
 const {newIncident, resolveIncident} = require('./investigation');
+const {telemetry} = require('./telemetry');
 const {coordinate} = require('./agents');
 
 const fail = (status, message) => { throw Object.assign(Error(message), {status}); };
@@ -39,6 +40,8 @@ function createService(filename, ask = null) {
   db.exec(`PRAGMA busy_timeout=3000;
     CREATE TABLE IF NOT EXISTS runs(id TEXT PRIMARY KEY, status TEXT NOT NULL, data TEXT NOT NULL);
     CREATE UNIQUE INDEX IF NOT EXISTS single_review ON runs(status) WHERE status='Review';`);
+  const monitor = telemetry();
+  const metricsKey = randomBytes(32).toString('hex');
   const token = randomBytes(32).toString('hex');
   const files = new Map(['index.html','engine.js','investigation.js','app.js','style.css'].map(file =>
     ['/'+file,readFileSync(join(__dirname,file),'utf8')]));
@@ -66,7 +69,25 @@ function createService(filename, ask = null) {
         res.writeHead(200,{'Content-Type':type+'; charset=utf-8'});
         return res.end(files.get(path));
       }
+      if (req.method==='GET' && path==='/healthz') return send(200,{ok:true});
+      if (req.method==='GET' && path==='/readyz') {
+        try {
+          db.prepare('SELECT id FROM runs LIMIT 1').get();
+          return send(200,{ok:true});
+        } catch { return send(503,{ok:false}); }
+      }
+      if (req.method==='GET' && path==='/metrics') {
+        if(req.headers.authorization !== 'Bearer '+metricsKey) fail(401,'Metrics key required');
+        res.writeHead(200,{'Content-Type':'text/plain; version=0.0.4; charset=utf-8'});
+        return res.end(monitor.prometheus());
+      }
       if (req.headers.authorization !== 'Bearer '+token) fail(401,'Open the full link printed by the server.');
+      if (req.method==='GET' && path==='/api/telemetry') return send(200,monitor.snapshot());
+      if (path==='/api/runs' || path==='/api/decision') {
+        const finish=monitor.begin();
+        res.once('finish',()=>finish(res.statusCode));
+        res.once('close',()=>finish(500));
+      }
       if (req.method==='GET' && path==='/api/runs')
         return send(200,{runs:recent(),model:Boolean(ask)});
       if (req.method !== 'POST') fail(404,'Unknown endpoint');
@@ -104,17 +125,30 @@ function createService(filename, ask = null) {
     }
   });
   server.on('close',()=>db.close());
-  return {server,token};
+  return {server,token,metricsKey};
 }
 
 if (require.main === module) {
   const folder=join(__dirname,'.valkyrie');
   mkdirSync(folder,{recursive:true,mode:0o700});
   const model=process.env.VALKYRIE_MODEL;
-  const {server,token}=createService(join(folder,'lab.sqlite'), model ? localModel(model) : null);
-  server.listen(Number(process.env.PORT||8787),'127.0.0.1',()=>{
-    console.log('VALKYRIE • Keep this local link private. Open it in your browser.');
-    console.log('http://127.0.0.1:'+server.address().port+'/#'+token);
+  const {server,token,metricsKey}=createService(join(folder,'lab.sqlite'), model ? localModel(model) : null);
+  const container=process.env.VALKYRIE_CONTAINER==='1';
+  const port=Number(process.env.PORT ?? 8787);
+  server.listen(port,container ? '0.0.0.0' : '127.0.0.1',()=>{
+    const link='http://127.0.0.1:'+server.address().port+'/#'+token;
+    // Generate new local credentials on each start. Container logs stay public-safe.
+    for (const [name,value] of [['metrics-key',metricsKey],['operator-url',link]]) {
+      const target=join(folder,name);
+      const temp=target+'.'+randomBytes(8).toString('hex');
+      writeFileSync(temp,value+'\n',{mode:0o600,flag:'wx'});
+      renameSync(temp,target);
+    }
+    if (container) console.log('VALKYRIE ready. Read .valkyrie/operator-url inside the container.');
+    else console.log('VALKYRIE • Open this private link in your browser.\n'+link);
   });
+  const shutdown=()=>server.close();
+  process.once('SIGINT',shutdown);
+  process.once('SIGTERM',shutdown);
 }
 module.exports={createService,localModel};

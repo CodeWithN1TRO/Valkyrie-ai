@@ -16,7 +16,7 @@ async function openPage(service) {
   }
   const context = vm.createContext({
     document:{getElementById,createElement:node,documentElement:{dataset:{mode}}},
-    Option: function(){}, crypto,
+    Option: function(){}, crypto, AbortSignal, setTimeout:()=>1,clearTimeout:()=>{},
     location:{hash:'#'+service?.token,pathname:'/'},
     sessionStorage:{setItem(){}},history:{replaceState(){}},
     fetch:(path,config)=>fetch('http://127.0.0.1:'+service.server.address().port+path,config),
@@ -29,6 +29,7 @@ async function openPage(service) {
 }
 async function test() {
   let page = await openPage();
+  assert.equal(page.runtime.hidden,true);
   for (const [value,button,outcome] of [[0,'yes','Recovered'],[1,'no','Declined'],[2,'yes','Rolled back'],[4,null,'Escalated']]) {
     page.scenario.value=value;
     await page.launch.onclick();
@@ -57,6 +58,13 @@ async function test() {
   await require('node:events').once(service.server,'listening');
   try {
     page = await openPage(service);
+    assert.equal(page.runtime.hidden,false);
+    assert.match(page.ram.textContent,/MiB/);
+    assert.equal(page.calls.textContent,1);
+    page.pause.onclick();
+    assert.equal(page.freshness.textContent,'Paused');
+    await page.pause.onclick();
+    assert.match(page.freshness.textContent,/Live/);
     page.scenario.value=3;
     await page.launch.onclick();
     assert.equal(page.status.textContent,'Review');

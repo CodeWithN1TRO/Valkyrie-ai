@@ -11,8 +11,8 @@ function notice(msg = '') {
   el('notice').textContent = msg;
 }
 
-async function api(path, data) {
-  const options = {headers:{Authorization:'Bearer ' + token}};
+async function api(path, data, signal) {
+  const options = {signal,headers:{Authorization:'Bearer ' + token}};
   if (data) {
     options.method = 'POST';
     options.headers['Content-Type'] = 'application/json';
@@ -211,4 +211,45 @@ if (connected) {
   if (token) sessionStorage.setItem(key,token);
   history.replaceState(null,'',location.pathname);
 }
-const ready = task(loadRuns,'Loading incident history…');
+// Keep the server monitor separate from the currently selected simulation.
+// Schedule only after the preceding poll so a slow connection cannot queue polls.
+let paused=false, pollTimer, generation=0;
+function freshness(text,style) {
+  el('freshness').textContent=text;
+  el('freshness').className=style;
+}
+
+async function monitor() {
+  const seq=++generation;
+  el('runtime').hidden=false;
+  try {
+    const sample=await api('telemetry',null,AbortSignal.timeout(5000));
+    if (seq!==generation) return;
+    el('ram').textContent=(sample.rssBytes/1048576).toFixed(1)+' MiB';
+    el('calls').textContent=sample.requests;
+    el('active').textContent=sample.active;
+    el('failures').textContent=sample.errors;
+    el('failures').className=sample.errors?'warn':'';
+    el('p95').textContent=sample.p95ms===null?'—':sample.p95ms+' ms';
+    el('p95').title=sample.sampled+' recent API calls (up to 512)';
+    el('uptime').textContent=Math.floor(sample.seconds/60)+'m '+sample.seconds%60+'s';
+    freshness('● Live · '+new Date(sample.time).toLocaleTimeString(),'good');
+  } catch {
+    if (seq===generation) freshness('Stale · retrying','warn');
+  } finally {
+    if (seq===generation && !paused) pollTimer=setTimeout(monitor,3000);
+  }
+}
+
+el('pause').onclick=()=>{
+  paused=!paused;
+  el('pause').textContent=paused?'Resume updates':'Pause updates';
+  if(!paused) return monitor();
+  generation++;
+  clearTimeout(pollTimer);
+  freshness('Paused','');
+};
+el('runtime').hidden=true;
+const ready=task(loadRuns,'Loading incident history…').then(()=>{
+  if (connected && token && el('notice').hidden) return monitor();
+});

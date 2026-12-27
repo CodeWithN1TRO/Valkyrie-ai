@@ -1,0 +1,37 @@
+name: Verify VALKYRIE
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/lab.yml'
+      - 'Dockerfile'
+      - 'compose.yaml'
+      - 'deploy/**'
+permissions:
+  contents: read
+jobs:
+  sandbox:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Run simulator, API and monitoring tests
+        run: npm test
+      - name: Check offline UI and MCP client
+        run: |
+          python -m venv "$RUNNER_TEMP/lab-env"
+          source "$RUNNER_TEMP/lab-env/bin/activate"
+          python -m pip install --quiet mcp==1.29.0 playwright==1.55.0
+          python mcp_smoke.py
+          python smoke.py
+      - name: Test Docker Compose and a disposable Kubernetes cluster
+        if: success() || failure()
+        env:
+          LAB_RUNNER: ${{ runner.environment }}
+        run: bash deploy/verify.sh
