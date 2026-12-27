@@ -106,7 +106,9 @@ node server.js
 
 On macOS or Linux, run `VALKYRIE_MODEL=qwen2.5:1.5b node server.js` once the same model is available. The server calls Ollama on loopback. The Compose image runs the deterministic sandbox by default.
 
-Two specialist conversations share the model. Capacity checks worker and database saturation. Dependencies checks payment loss and cache misses. Each specialist requests measurements and, for flagged readings, simulated fixes. The model identifies faults by name. The server independently rejects findings that disagree with telemetry. If a role fails, the rest of the investigation can proceed.
+Two specialist conversations share the model. Capacity checks workers and the database pool. Dependencies checks payment loss and cache misses. Each specialist requests measurements, then simulated fixes if a reading exceeds its limit. The measurement tool supplies percentages and describes how far each reading is above or below its limit. The model labels each service `normal` or `high` and summarizes its findings.
+
+The server uses unrounded readings to decide when to require a simulation and to check both labels. A reading exactly at its limit counts as normal. If a report misses one fault or adds an unsupported one, the reviewer receives no findings from that specialist. The other specialist can still contribute.
 
 A search call retrieves graph-ranked runbooks, followed by a cited brief. The reviewer receives numeric findings, the retrieved texts and measured outcomes without past model prose. It checks signals and stress trials. Each model request times out after 30 seconds. An unavailable model or invalid reply falls back to simulation. Even a valid recommendation is advisory. Only the deterministic gate can offer an action and only the operator can approve it.
 
@@ -114,11 +116,12 @@ A search call retrieves graph-ranked runbooks, followed by a cited brief. The re
 
 With `VALKYRIE_MODEL` set and the model available, run `npm run evaluate:live`. The [live evaluation workflow](https://github.com/CodeWithN1TRO/Valkyrie-ai/actions/workflows/model.yml) runs the same code with a temporary loopback model, using only synthetic incidents. The result fields have the following meanings.
 
-- `validSpecialists` counts the reports with the correct fault indices, out of two.
+- `validSpecialists` counts how many of the two reports passed the tool, format and telemetry checks. A correct report can identify zero faults.
+- `specialists` gives each role's outcome. A `signal_mismatch` means at least one label disagreed with the readings. Other codes distinguish tool order, report shape, summary length or content, JSON parsing and model availability. The aggregate `specialistOutcomes` counts these results without logging rejected text.
 - `source` is the validated citation ID or null when no valid brief was returned.
 - `recommendation` gives the action name when a report passes validation.
 - `review` is the index of a passing simulated action, -1 for an escalation recommendation, or null for a rejected or missing report.
-- `agrees` compares that recommendation with the deterministic plan. It measures agreement, not production accuracy.
+- `agrees` compares that recommendation with the deterministic plan. Missing recommendations count as disagreements.
 
 The test independently verifies that the model leaves the proposed action, service state and approval status unchanged. It runs one example per scenario. For the four single faults it seeds one prior outcome, including a rollback for payment loss. The compound case starts without a prior outcome. The generated summary is never scored as a successful recovery.
 

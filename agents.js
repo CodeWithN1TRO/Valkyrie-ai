@@ -34,7 +34,9 @@ async function specialist(role, run, ask) {
       'Above limit means high. At or below limit means normal. '+
       'A simulation tests a possible fix and does not change the measurements. '+
       'Reply with one JSON object per turn. You cannot change state.'},
-    {role:'user',content:JSON.stringify({ms:before.ms,errorPct:before.error})}
+    // Global latency and error rates belong to the reviewer. An incident
+    // elsewhere must not imply that either of these services is unhealthy.
+    {role:'user',content:JSON.stringify({services:readings.map(r=>r.service)})}
   ];
   const tools=expected.length ? ['measure','simulate'] : ['measure'];
   for (const tool of [...tools,'diagnosis']) {
@@ -59,7 +61,7 @@ async function specialist(role, run, ask) {
     }));
     evidence.readings=readings;
     if (tool===tools.at(-1))
-      evidence.instruction='For each service, use high if above limit, normal if at or below. Summarize in at most 12 words.';
+      evidence.instruction='Start with normal for both services. Change a service to high only if its own reading is above limit. Summarize in at most 12 words.';
     messages.push({role:'assistant',content:JSON.stringify({tool})},
       {role:'user',content:JSON.stringify(evidence)});
   }

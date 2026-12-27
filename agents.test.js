@@ -121,14 +121,16 @@ test('each specialist sees only its services and both classifications remain pos
   // Worker load rounds to 85% for display, but still exceeds the raw limit.
   run.proposal.before.features=[.850001,1.1,0,.30];
   const {ask}=scripted([0,1],1);
-  const formats=[],evidence=[];
+  const formats=[],evidence=[],scopes={};
   const result=await coordinate(run,async(messages,role,format)=>{
+    if (format?.properties.tool?.enum[0]==='measure') scopes[role]=JSON.parse(messages[1].content);
     if (format?.properties.workers || format?.properties.cache) {
       formats.push(format);
       evidence.push(JSON.parse(messages.at(-1).content));
     }
     return ask(messages,role);
   });
+  assert.deepEqual(scopes,{Capacity:{services:['workers','database']},Dependencies:{services:['payments','cache']}});
   assert.deepEqual(result.findings.map(f=>f.faults),[[0,1],[]]);
   assert.deepEqual(result.findings.map(f=>f.tools),[['measure','simulate'],['measure']]);
   assert.equal(formats.length,2);
