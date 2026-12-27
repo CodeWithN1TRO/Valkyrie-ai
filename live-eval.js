@@ -45,7 +45,7 @@ async function evaluate(model) {
       assert.notEqual(cited.id,'PY-02');
     }
     const result={
-      scenario:run.name,ms:Date.now()-started,specialists,
+      scenario:run.name,ms:Date.now()-started,specialists,rechecks:run.rechecks,
       validSpecialists:run.findings.filter(f=>!f.unavailable).length,
       source:cited?.id??null,recommendation:run.advisory?.action===-1 ? 'Escalate' : run.proposal.trials[run.advisory?.action]?.action??null,
       review:run.advisory?.action??null,
@@ -58,7 +58,17 @@ async function evaluate(model) {
   for (const outcome of rows.flatMap(r=>Object.values(r.specialists))) {
     specialistOutcomes[outcome]=(specialistOutcomes[outcome]??0)+1;
   }
-  const stats={model,cases:rows.length,specialists:rows.reduce((n,r)=>n+r.validSpecialists,0),
+  const firstPass={specialists:0,agreements:0};
+  let extraCalls=0;
+  for (const row of rows) {
+    extraCalls+=Object.keys(row.rechecks).length;
+    for (const [role,outcome] of Object.entries(row.specialists)) {
+      if (outcome==='accepted' && !row.rechecks[role]) firstPass.specialists++;
+    }
+    if (row.agrees && !row.rechecks.Review) firstPass.agreements++;
+  }
+  const stats={model,cases:rows.length,firstPass,extraCalls,
+    specialists:rows.reduce((n,r)=>n+r.validSpecialists,0),
     specialistOutcomes,byScope,
     cited:rows.filter(r=>r.source).length,reviewed:rows.filter(r=>r.review!==null).length,
     agreements:rows.filter(r=>r.agrees).length};

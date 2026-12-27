@@ -53,14 +53,16 @@ function investigate(state, history = []) {
 }
 
 // The caller supplies a local model transport so protocol tests can run offline.
-async function consult(proposal, probes, ask, specialists = [], references = {}) {
+async function consult(proposal, probes, ask, specialists = [], references = {}, onRecheck = null) {
   const messages = [
     {role: 'system', content: 'Investigate a simulated checkout incident. Return one JSON object per turn. First request evidence with {"tool":"signals"}, {"tool":"history"}, or {"tool":"stress"}. Each tool is read-only, one use each. After checking signals and stress, copy the exact name of a PASS action into the action field of your report. Choose Escalate if all actions FAIL. Explain in at most twelve words. Never invent evidence.'},
     {role: 'user', content: JSON.stringify({ms:proposal.before.ms, errorPct:proposal.before.error,
       specialists, references, actions:engine.actions, limits:'latency < 350 ms and errors < 1% at both loads'})}
   ];
   const used = new Set();
-  for (let turn = 0; turn < 4; turn++) {
+  let rechecking=false;
+  // Up to three evidence requests, one report and one optional correction.
+  for (let turn = 0; turn < 5; turn++) {
     const response = await ask(messages);
     const {tool, summary} = response;
     const action=typeof response.action!=='string' ? response.action :
@@ -71,10 +73,22 @@ async function consult(proposal, probes, ask, specialists = [], references = {})
           !Number.isInteger(action) || action < -1 || action > 3 ||
           typeof summary !== 'string' || !summary.trim() || summary.length > 600)
         throw Error('Malformed or incomplete report');
-      if (action !== -1 && !proposal.trials[action]?.pass) throw Error('Failed trial');
+      if (action !== -1 && !proposal.trials[action]?.pass) {
+        if (rechecking || !onRecheck) throw Error('Failed trial');
+        rechecking=true;
+        onRecheck();
+        // Keep the tool history, but never replay an untrusted explanation.
+        messages.push(
+          {role:'assistant',content:JSON.stringify({tool,action:engine.actions[action]})},
+          {role:'user',content:'That action failed its trial. Check these results again. '+
+            proposal.trials.map(t=>(t.pass?'PASS':'FAIL')+' — '+t.action).join('. ')+
+            '. Return a report naming a PASS action exactly, or Escalate if all failed.'}
+        );
+        continue;
+      }
       return {tools:[...used], action, summary:summary.trim()};
     }
-    if (!['signals','stress','history'].includes(tool) || used.has(tool))
+    if (rechecking || !['signals','stress','history'].includes(tool) || used.has(tool))
       throw Error('Invalid tool');
     used.add(tool);
     const result = tool === 'stress' ? proposal.trials.map(t=>({

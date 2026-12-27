@@ -14,7 +14,20 @@ const roles = [
 // Expose fixed reason codes only. Provider errors and rejected prose stay local.
 class RejectedReport extends Error {}
 
-async function specialist(role, run, ask) {
+function validateReply(reply,tool,format) {
+  if (reply?.tool!==tool) throw new RejectedReport('tool_order');
+  if (Object.keys(reply).length!==format.required.length ||
+      !format.required.every(k=>Object.hasOwn(reply,k))) throw new RejectedReport('invalid_shape');
+  if (tool!=='diagnosis') return;
+  if (typeof reply.summary!=='string' || !reply.summary.trim() || reply.summary.length>160)
+    throw new RejectedReport('invalid_summary');
+  for (const key of format.required) {
+    if (key!=='summary' && !format.properties[key].enum.includes(reply[key]))
+      throw new RejectedReport('invalid_shape');
+  }
+}
+
+async function specialist(role, run, ask, onRecheck) {
   const {before,trials}=run.proposal;
   const readings=role.scope.map(i=>{
     const delta=before.features[i]-limits[i];
@@ -41,17 +54,24 @@ async function specialist(role, run, ask) {
   const tools=expected.length ? ['measure','simulate'] : ['measure'];
   for (const tool of [...tools,'diagnosis']) {
     const format=specialistFormat(tool,readings);
-    const reply=await ask(messages,role.name,format);
-    if (reply?.tool!==tool) throw new RejectedReport('tool_order');
-    if (Object.keys(reply).length!==format.required.length ||
-        !format.required.every(k=>Object.hasOwn(reply,k))) throw new RejectedReport('invalid_shape');
+    let reply=await ask(messages,role.name,format);
+    validateReply(reply,tool,format);
     if (tool==='diagnosis') {
-      if (typeof reply.summary!=='string' || !reply.summary.trim() || reply.summary.length>160)
-        throw new RejectedReport('invalid_summary');
-      for (const [j,{service}] of readings.entries()) {
-        if (!['normal','high'].includes(reply[service])) throw new RejectedReport('invalid_shape');
-        if ((reply[service]==='high')!==expected.includes(role.scope[j]))
-          throw new RejectedReport('signal_mismatch');
+      const matches=report=>readings.every(({service},j)=>
+        (report[service]==='high')===expected.includes(role.scope[j]));
+      if (!matches(reply)) {
+        onRecheck();
+        // Re-read the same sample in a clean context. Neither the rejected
+        // prose nor a list of correct labels is supplied to the model.
+        const secondLook=[
+          {role:'system',content:'Double-check two sensor readings independently. A previous report conflicted with the measurements. '+
+            'Above limit means high. Below or at limit means normal. Both readings can be normal.'},
+          {role:'user',content:readings.map(r=>r.service+' is '+r.margin+'.').join(' ')+
+            ' Return the two labels and a summary in at most 12 words.'}
+        ];
+        reply=await ask(secondLook,role.name,format);
+        validateReply(reply,tool,format);
+        if (!matches(reply)) throw new RejectedReport('signal_mismatch');
       }
       return {name:role.name,tools,faults:expected,summary:reply.summary.trim()};
     }
@@ -68,13 +88,16 @@ async function specialist(role, run, ask) {
 }
 
 async function coordinate(run, ask) {
-  const results = await Promise.allSettled(roles.map(role=>specialist(role,run,ask)));
+  const rechecks={};
+  const results = await Promise.allSettled(roles.map(role=>
+    specialist(role,run,ask,()=>{rechecks[role.name]='signal_mismatch';})));
   const findings = results.map((result,i)=>result.status==='fulfilled'
     ? result.value : {name:roles[i].name,unavailable:true,
       reason:result.reason instanceof RejectedReport ? result.reason.message :
         result.reason instanceof SyntaxError ? 'invalid_json' : 'model_error'});
   const events = findings.map(f=>[
-    f.name+' adviser', f.unavailable ? 'No verified report. Using simulator evidence.' : f.summary
+    f.name+' adviser'+(rechecks[f.name]?' (rechecked)':''),
+    f.unavailable ? 'No verified report. Using simulator evidence.' : f.summary
   ]);
   // Hand off only validated numeric fault indices. Free text stays out of prompts.
   const evidence = findings.filter(f=>!f.unavailable).map(({name,faults})=>({name,faults}));
@@ -89,14 +112,15 @@ async function coordinate(run, ask) {
   let advisory;
   try {
     advisory = await consult(run.proposal,run.probes,
-      messages=>ask(messages,'Review'),evidence,dossier(reviewed));
+      messages=>ask(messages,'Review'),evidence,dossier(reviewed),
+      ()=>{rechecks.Review='failed_trial';});
     const action = advisory.action===-1 ? 'Escalate' : actions[advisory.action];
-    events.push(['Review adviser',action+' — '+advisory.summary]);
+    events.push([rechecks.Review?'Review adviser (rechecked)':'Review adviser',action+' — '+advisory.summary]);
   } catch {
-    events.push(['Local model unavailable','No verified review. Using simulation only.']);
+    events.push([rechecks.Review?'Review recheck failed':'Local model unavailable','No verified review. Using simulation only.']);
   }
   const trace = [...run.trace.slice(0,-1),...events,run.trace.at(-1)];
-  return {...reviewed,findings,advisory,trace};
+  return {...reviewed,findings,advisory,rechecks,trace};
 }
 
 module.exports = {coordinate};

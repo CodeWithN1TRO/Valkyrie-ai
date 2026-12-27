@@ -6,7 +6,7 @@ const {newIncident} = require('./investigation');
 
 function scripted(faults, action) {
   const calls = [];
-  const ask = async (messages,role) => {
+  const ask = async (messages,role,format) => {
     calls.push(role);
     const turn = (messages.length-2)/2;
     if (role==='Review') {
@@ -19,7 +19,7 @@ function scripted(faults, action) {
       if (turn===1) return {tool:'stress'};
       return {tool:'report',action,summary:'Checked load tests.'};
     }
-    if (turn===0) return {tool:'measure'};
+    if (turn===0 && format?.properties.tool?.enum[0]!=='diagnosis') return {tool:'measure'};
     const myFaults=faults.filter(i=>role==='Capacity'?i<2:i>=2);
     if (turn===1 && myFaults.length) return {tool:'simulate'};
     const label=i=>myFaults.includes(i)?'high':'normal';
@@ -156,19 +156,70 @@ test('rejects partial, unscoped and incorrect diagnoses without forwarding prose
     [{tool:'approve'},'tool_order'],[null,'invalid_json']
   ]) {
     let handoff;
-    const result=await coordinate(run,async(messages,role)=>{
+    const result=await coordinate(run,async(messages,role,format)=>{
       if(role==='Review') {
         handoff=JSON.parse(messages[1].content);
         throw Error('stop');
       }
-      const reply=await ask(messages,role);
+      const reply=await ask(messages,role,format);
       if (role!=='Capacity' || reply.tool!=='diagnosis') return reply;
       if (!invalid) throw new SyntaxError('sensitive details');
       return {...reply,...invalid};
     });
     assert.deepEqual(result.findings[0],{name:'Capacity',unavailable:true,reason});
+    assert.deepEqual(result.rechecks,reason==='signal_mismatch'?{Capacity:reason}:{});
     assert.deepEqual(handoff.specialists,[{name:'Dependencies',faults:[]}]);
     assert.equal(result.status,'Review');
     assert.doesNotMatch(JSON.stringify(result),/sensitive details/);
+  }
+});
+
+test('one recheck can correct a false alarm and failed action without replaying model text',async()=>{
+  const run=newIncident(1);
+  const baseline=structuredClone(run);
+  const {ask}=scripted([1],1);
+  const prompts=[];
+  let diagnoses=0,reviews=0;
+  const result=await coordinate(run,async(messages,role,format)=>{
+    prompts.push(JSON.stringify(messages));
+    const reply=await ask(messages,role,format);
+    if (role==='Dependencies' && reply.tool==='diagnosis' && ++diagnoses===1)
+      return {...reply,payments:'high',summary:'discarded explanation'};
+    if (role==='Review' && reply.tool==='report' && ++reviews===1)
+      return {...reply,action:0,summary:'discarded explanation'};
+    return reply;
+  });
+  assert.deepEqual(result.rechecks,{Dependencies:'signal_mismatch',Review:'failed_trial'});
+  assert.deepEqual([diagnoses,reviews],[2,2]);
+  assert.deepEqual(result.findings.map(r=>r.faults),[[1],[]]);
+  assert.equal(result.advisory.action,1);
+  assert.deepEqual(run,baseline);
+  assert.equal(result.status,'Review');
+  assert.doesNotMatch(JSON.stringify([prompts,result]),/discarded explanation/);
+});
+
+test('persistent contradictions or new tool requests stop after one recheck',async()=>{
+  const run=newIncident(4);
+  for (const retry of [{tool:'report',action:0,summary:'Still failed'},{tool:'history'}]) {
+    const {ask}=scripted([0,2],-1);
+    let diagnoses=0,reviews=0;
+    const result=await coordinate(run,async(messages,role,format)=>{
+      if (role==='Review') {
+        reviews++;
+        return [{tool:'signals'},{tool:'stress'},{tool:'report',action:2,summary:'Bad choice'},retry][reviews-1];
+      }
+      const reply=await ask(messages,role,format);
+      if(role==='Capacity' && reply.tool==='diagnosis') {
+        diagnoses++;
+        return {...reply,workers:'normal'};
+      }
+      return reply;
+    });
+    assert.deepEqual([diagnoses,reviews],[2,4]);
+    assert.deepEqual(result.rechecks,{Capacity:'signal_mismatch',Review:'failed_trial'});
+    assert.equal(result.findings[0].unavailable,true);
+    assert.equal(result.advisory,undefined);
+    assert.equal(result.status,'Escalated');
+    assert.deepEqual(result.state,run.original);
   }
 });
