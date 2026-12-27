@@ -1,6 +1,6 @@
 'use strict';
 const kb=require('./knowledge');
-const {actions}=require('./engine');
+const {actions,faults}=require('./engine');
 
 const schema = properties=>({
   type:'object',additionalProperties:false,properties,required:Object.keys(properties)
@@ -16,14 +16,14 @@ function responseFormat(messages,role) {
     const used=new Set(messages.filter(m=>m.role==='assistant').map(m=>JSON.parse(m.content).tool));
     const missing=['signals','stress'].filter(k=>!used.has(k));
     if (missing.length) return schema({tool:choices(missing)});
-    return schema({tool:choices(['report']),action:{type:'integer',enum:[-1,0,1,2,3]},summary:text});
+    return schema({tool:choices(['report']),action:choices([...actions,'Escalate']),summary:text});
   }
   if (role==='Capacity' || role==='Dependencies') {
     if (!turns) return schema({tool:choices(['measure'])});
     if (turns===1 && JSON.parse(messages.at(-1).content).evidence.some(x=>x.observed>x.threshold))
       return schema({tool:choices(['simulate'])});
-    return schema({tool:choices(['diagnosis']),faults:{type:'array',maxItems:2,
-      items:{type:'integer',enum:role==='Capacity'?[0,1]:[2,3]}},summary:text});
+    const options=role==='Capacity'?faults.slice(0,2):faults.slice(2);
+    return schema({tool:choices(['diagnosis']),finding:choices(['Normal',...options,'Both']),summary:text});
   }
   return 'json';
 }

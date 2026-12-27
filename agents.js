@@ -19,15 +19,18 @@ async function specialist(role, run, ask) {
   const expected = role.scope.filter(i=>before.features[i]>limits[i]);
   const messages = [
     {role:'system',content:'You investigate '+role.metric+'. Use one JSON object per turn. '+
-      'Use measure to read basis points. If any observed value is greater than its threshold, use simulate. '+
-      'Finish with a diagnosis. Select the indices with high readings. Summarize in at most twelve words. '+
-      'For two normal readings return an empty faults array. A failed trial does not exclude a fault. '+
+      'Request measurements, then simulations if needed. '+
+      'For diagnosis, select the name of the fault whose observed value exceeds its threshold. Explain in one short sentence. '+
+      'If neither exceeds its threshold choose Normal. If both exceed, choose Both. Ignore the other subsystems. '+
       'Your role is advisory and cannot change state.'},
     {role:'user',content:JSON.stringify({ms:before.ms,errorPct:before.error})}
   ];
   const tools = [];
   for (let turn=0; turn<3; turn++) {
-    const {tool, faults:indices, summary} = await ask(messages,role.name);
+    const reply=await ask(messages,role.name);
+    const {tool,summary}=reply;
+    const indices=reply.finding===undefined ? reply.faults :
+      reply.finding==='Normal' ? [] : reply.finding==='Both' ? role.scope : [faults.indexOf(reply.finding)];
     let evidence;
     if (tool==='measure' && tools.length===0) evidence=readings;
     else if (tool==='simulate' && tools.length===1) {

@@ -85,3 +85,28 @@ test('stress sweep partitions incidents and exposes missed recoveries',()=>{
   assert.equal(rows[3].failed,0);
   assert.ok(rows[5].failed>0);
 });
+
+test('named findings and actions must map to in-scope evidence and passing trials',async()=>{
+  const run=newIncident(2);
+  async function ask(messages,role) {
+    const turn=(messages.length-2)/2;
+    const summary='Check the standby route.';
+    if(role==='Review') return [{tool:'signals'},{tool:'stress'},
+      {tool:'report',action:'Switch payments to the standby route',summary}][turn];
+    if(turn===0)return {tool:'measure'};
+    if(role==='Dependencies' && turn===1)return {tool:'simulate'};
+    return {tool:'diagnosis',finding:role==='Capacity'?'Normal':'Payment outage',summary};
+  }
+  const ok=await coordinate(run,ask);
+  assert.deepEqual(ok.findings.map(f=>f.faults),[[],[2]]);
+  assert.equal(ok.advisory.action,2);
+  for (const action of ['Unknown','Scale checkout to 6 replicas','']) {
+    const result=await coordinate(run,async(messages,role)=>{
+      const reply=await ask(messages,role);
+      return reply.tool==='report'?{...reply,action}:reply;
+    });
+    assert.equal(result.advisory,undefined);
+    assert.equal(result.status,'Review');
+    assert.deepEqual(result.state,run.original);
+  }
+});

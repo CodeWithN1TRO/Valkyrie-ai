@@ -55,14 +55,17 @@ function investigate(state, history = []) {
 // The caller supplies a local model transport so protocol tests can run offline.
 async function consult(proposal, probes, ask, specialists = [], references = {}) {
   const messages = [
-    {role: 'system', content: 'Investigate a simulated checkout incident. Return one JSON object per turn. First request evidence with {"tool":"signals"}, {"tool":"history"}, or {"tool":"stress"}. Each tool is read-only, one use each. After checking signals and stress, report the numeric index with pass=true. If every trial fails, use -1. Explain in at most twelve words. Never invent evidence.'},
+    {role: 'system', content: 'Investigate a simulated checkout incident. Return one JSON object per turn. First request evidence with {"tool":"signals"}, {"tool":"history"}, or {"tool":"stress"}. Each tool is read-only, one use each. After checking signals and stress, copy the exact name of a PASS action into the action field of your report. Choose Escalate if all actions FAIL. Explain in at most twelve words. Never invent evidence.'},
     {role: 'user', content: JSON.stringify({ms:proposal.before.ms, errorPct:proposal.before.error,
       specialists, references, actions:engine.actions, limits:'latency < 350 ms and errors < 1% at both loads'})}
   ];
   const used = new Set();
   for (let turn = 0; turn < 4; turn++) {
     const response = await ask(messages);
-    const {tool, action, summary} = response;
+    const {tool, summary} = response;
+    const action=typeof response.action!=='string' ? response.action :
+      response.action==='Escalate' ? -1 :
+      engine.actions.includes(response.action) ? engine.actions.indexOf(response.action) : undefined;
     if (tool === 'report') {
       if (!used.has('signals') || !used.has('stress') ||
           !Number.isInteger(action) || action < -1 || action > 3 ||
@@ -75,10 +78,15 @@ async function consult(proposal, probes, ask, specialists = [], references = {})
       throw Error('Invalid tool');
     used.add(tool);
     const result = tool === 'stress' ? proposal.trials.map(t=>({
-      index:t.i,pass:t.pass,ms:t.stress.ms,errorPct:t.stress.error
+      action:t.action,result:t.pass?'PASS':'FAIL',ms:t.stress.ms,errorPct:t.stress.error
     })) : probes[tool];
+    const evidence={tool,result};
+    if (used.has('signals') && used.has('stress')) {
+      evidence.decision=proposal.trials.map(t=>t.action+' — '+(t.pass?'PASS':'FAIL'));
+      evidence.instruction='Copy a PASS action exactly. If all FAIL choose Escalate.';
+    }
     messages.push({role:'assistant', content:JSON.stringify({tool})},
-      {role:'user', content:JSON.stringify({tool, result})});
+      {role:'user', content:JSON.stringify(evidence)});
   }
   throw Error('Investigation limit');
 }

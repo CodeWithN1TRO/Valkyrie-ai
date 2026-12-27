@@ -26,7 +26,8 @@ async function evaluate(model) {
     }
     const result={
       scenario:run.name,ms:Date.now()-started,validSpecialists:run.findings.filter(f=>!f.unavailable).length,
-      source:cited?.id??null,review:run.advisory?.action??null,
+      source:cited?.id??null,recommendation:run.advisory?.action===-1 ? 'Escalate' : run.proposal.trials[run.advisory?.action]?.action??null,
+      review:run.advisory?.action??null,
       agrees:run.advisory?.action===(initial.proposal.choice?.i??-1)
     };
     console.log(JSON.stringify(result));
