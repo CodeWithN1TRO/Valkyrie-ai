@@ -23,6 +23,27 @@ docker compose exec -T lab cat .valkyrie/operator-url
 
 Open the new link. The pending decision should still be available. Use `docker compose down` to stop the lab and retain its data.
 
+To switch this volume to named accounts, run `docker compose exec lab node accounts.js set raunak operator` in an interactive terminal and follow the prompts. Run `docker compose restart lab` and open the printed address again. The URL file will now point to the sign-in screen. The native Node checkout and the container use separate databases.
+
+## Named sessions and TLS
+
+Use the [account setup instructions](README.md#named-accounts) to create the first operator. Set `VALKYRIE_AUTH=accounts` at startup to require sign-in even when the database is empty. Create an operator through the CLI before attempting to sign in. Disabling every account keeps the demo token disabled. Restore access with `node accounts.js set NAME operator`.
+
+The server stores per-user salts and scrypt password hashes in the lab database. It checks one passphrase at a time and limits attempts to five per username and 30 overall in 60-second windows. A successful sign-in clears the username counter. Overlapping checks and exceeded limits return HTTP 429.
+
+Sessions live in the server process. They expire after eight hours or 30 minutes of inactivity. Metrics polling and activity streams do not extend the idle timeout. A restart ends all sessions. Changing a passphrase or role, or disabling an account, invalidates its old sessions. The server rechecks open activity streams every five seconds.
+
+For native HTTPS, use a locally trusted certificate valid for the IP address `127.0.0.1`. Keep the private key outside the checkout. For example, on Linux or macOS start the native server with both paths set.
+
+```sh
+VALKYRIE_AUTH=accounts \
+VALKYRIE_TLS_CERT=/absolute/path/to/loopback.crt \
+VALKYRIE_TLS_KEY=/absolute/path/to/loopback.key \
+node server.js
+```
+
+Open `https://127.0.0.1:8787/` using the port printed at startup. Session cookies use `HttpOnly`, `SameSite=Strict` and path `/`. HTTPS adds the `Secure` flag and `__Host-` prefix. The bundled container probes use HTTP. Keep this shared lab on a trusted machine. Anyone with write access to the database can administer accounts and change the history. The lab has no MFA, external identity provider or independent audit log.
+
 ## Kubernetes with kind
 
 Use a new, disposable local cluster. These commands assume Docker, kind and kubectl are installed, the cluster name is unused and the default storage class supports a ReadWriteOnce claim. Specify the context to avoid changes to any other cluster.
@@ -43,7 +64,7 @@ Stop port forwarding with Ctrl+C. The cluster retains history until deleted. To 
 
 ## Reading the live panel
 
-The server dashboard refreshes every three seconds. Pausing updates leaves the simulator and approval controls active. A failed poll marks the panel stale. If the server restarted, open the new operator link.
+The server dashboard refreshes every three seconds. Pausing updates leaves the simulator and approval controls active. A failed poll marks the panel stale. After a restart, sign in again or open the new solo link.
 
 | Field | Measurement |
 | --- | --- |
@@ -56,16 +77,23 @@ The server dashboard refreshes every three seconds. Pausing updates leaves the s
 
 Probes, static assets and monitoring calls are excluded. Counters reset when the server restarts. Incident history is persisted separately.
 
-## Operator API
+## Dashboard API
 
-Use the same operator session as the dashboard. Keep the bearer token in the Authorization header. The monitoring key does not authorize these endpoints.
+In solo mode, supply the token from the private URL fragment in the `Authorization: Bearer TOKEN` header. With named accounts, use the session cookie. The monitoring key cannot access the dashboard API.
+
+1. Send `POST /api/login` with JSON fields `username` and `password`. Every named-account POST requires an `Origin` matching the server scheme, numeric loopback address and port.
+2. Retain the cookie. Use the `csrf` field from the login response or `GET /api/session` as the `X-Valkyrie-CSRF` header on subsequent POST requests.
+3. Analysts and operators may start a run with `POST /api/runs`. Only operators may submit `POST /api/decision`. Insufficient permissions return HTTP 403.
+4. Send `POST /api/logout` with the session cookie, CSRF header and an empty JSON object to sign out.
+
+All three roles can read the following evidence.
 
 - `POST /api/memory` accepts a JSON object such as `{"query":"card failures"}`. The query must be a nonempty string of up to 200 characters. Results include up to five verified outcomes with shared concepts and cosine scores. The server does not save search text.
 - `GET /api/activity` streams server-sent events for model investigations. The first frame contains the current snapshot or null. Subsequent frames carry a run ID, scenario name, phase and role measurements. A failed run can send only its phase. The stream omits prompts, generated content and provider errors. A slow or reconnecting client receives the latest snapshot. Pausing the three-second server metrics refresh leaves agent events active.
 
 ## Health and Prometheus
 
-`GET /healthz` checks process responsiveness. `GET /readyz` also queries SQLite. Both return a simple status without credentials. The two authenticated endpoints use separate bearer keys.
+`GET /healthz` checks process responsiveness. `GET /readyz` also queries SQLite. Both return a simple status without credentials. Telemetry and Prometheus use separate credentials.
 
 - `GET /api/telemetry` serves the dashboard session.
 - `GET /metrics` serves Prometheus text metrics with the dedicated local file `.valkyrie/metrics-key`. This key cannot fetch runs or approve plans.
@@ -94,4 +122,4 @@ scrape_configs:
 
 After all checks pass, the job makes a seven-day **VALKYRIE-offline** artifact available in the GitHub run summary. Extract it and open `VALKYRIE.html` in Chrome. The artifact is generated from source without the server database or access keys.
 
-[Evaluate local advisers](https://github.com/CodeWithN1TRO/Valkyrie-ai/actions/workflows/model.yml) runs separately on demand and when its workflow or `live-eval.js` changes on main. It pulls the Qwen2.5 1.5B weights into a disposable Ollama container and logs per-scenario results. This test never connects to an existing server or reads your run history. A green job means each live generation path produced at least one validated result and the simulator's decision remained unchanged. Read the logged counters for coverage.
+[Evaluate local advisers](https://github.com/CodeWithN1TRO/Valkyrie-ai/actions/workflows/model.yml) runs separately on demand and when its workflow, `live-eval.js`, `embeddings.js` or `embed-eval.js` changes on main. It pulls Qwen2.5 1.5B and all-minilm into a disposable Ollama container. The retrieval check requires at least one correct top result on four queries and verifies the hybrid filter and embedding cache. The generation check requires at least one validated result from each generation path and verifies that the simulator's decision stayed unchanged. Read the per-case logs for coverage. Neither check accesses your lab history.

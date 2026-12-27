@@ -4,11 +4,11 @@
 
 An overloaded checkout service starts dropping requests. Should you scale its workers, increase the connection pool, route around a bad payment service, or revert a cache change? VALKYRIE compares all four options under load, shows the evidence behind its recommendation, and waits for your decision. Everything runs against a simulated service.
 
-[What changed in 0.6](#forecast-search-and-live-progress) · [Container quick start](SANDBOX.md) · [Model evaluation](#evaluate-the-model) · [Verification runs](https://github.com/CodeWithN1TRO/Valkyrie-ai/actions/workflows/lab.yml)
+[What changed in 0.7](#accounts-neural-search-and-voice) · [Container quick start](SANDBOX.md) · [Model evaluation](#evaluate-the-model) · [Verification runs](https://github.com/CodeWithN1TRO/Valkyrie-ai/actions/workflows/lab.yml)
 
 ![Pool exhaustion in the offline dashboard with a ten-minute forecast, two verified outcomes and a dependency map](docs/dashboard.png)
 
-[Mobile view](docs/mobile.png) · [v0.6.0 verification](https://github.com/CodeWithN1TRO/Valkyrie-ai/actions/runs/52139406718)
+[Mobile view](docs/mobile.png) · [Sign-in screen](docs/signin.png) · [v0.7.0 verification](https://github.com/CodeWithN1TRO/Valkyrie-ai/actions/runs/52156445301)
 
 ## Run locally
 
@@ -20,11 +20,69 @@ cd Valkyrie-ai
 node server.js
 ```
 
-Open the full link printed in the terminal. Its fragment contains a temporary access token. Keep it private. The browser saves the token for the tab and removes it from the address bar. Each restart issues a new link. The lab binds to the local loopback interface and keeps reviews in `.valkyrie/lab.sqlite`.
+On a fresh installation the server starts in solo demo mode. Open the full link printed in the terminal. Its fragment contains a temporary access token. Keep it private. The browser saves the token for the tab and removes it from the address bar. Each restart issues a new link. The lab binds to the local loopback interface and keeps reviews in `.valkyrie/lab.sqlite`.
 
 **Offline option** — From the latest successful [verification run](https://github.com/CodeWithN1TRO/Valkyrie-ai/actions/workflows/lab.yml), download **VALKYRIE-offline** under Artifacts and extract the HTML file. Alternatively, open `index.html` directly, keeping the scripts and stylesheet beside it. To bundle the offline version into one file, run `python build.py` with Python 3 and open `VALKYRIE.html`. This mode uses browser storage when available and skips the server and optional AI advisers.
 
 **Live monitoring** — The server dashboard reports process memory, uptime, API latency and error counts every three seconds. When a model is enabled, a separate event stream tracks its work. The checkout panels below it show simulated telemetry. To start the Docker Compose or local Kubernetes version and inspect Prometheus metrics, see the [sandbox guide](SANDBOX.md).
+
+## Accounts, neural search and voice
+
+### Named accounts
+
+Stop the native Node server and create the first operator in the checkout. The command prompts for a hidden passphrase twice. Supply 15–256 characters. There are no preset passwords.
+
+```sh
+node accounts.js set raunak operator
+node accounts.js set investigator analyst
+node accounts.js set observer viewer
+node server.js
+```
+
+Only the first command is necessary to enable accounts. Once a user exists, the server switches to the sign-in page and disables the demo bearer link. To require accounts even on an empty database, set `VALKYRIE_AUTH=accounts`. The offline file is an independent simulator with its own history. It cannot access this server's runs.
+
+| Permission | Viewer | Analyst | Operator |
+| --- | :---: | :---: | :---: |
+| Inspect and export the shared lab history | Yes | Yes | Yes |
+| Query memory and inspect forecasts | Yes | Yes | Yes |
+| Launch an incident | No | Yes | Yes |
+| Approve or decline a recovery | No | No | Yes |
+
+Start an incident as the analyst, then sign out and sign back in as the operator. Approve or decline the pending recovery. The completed record identifies who started the incident and who decided the outcome. The server checks permissions again when an investigation completes. An operator can also review their own incident.
+
+Use `node accounts.js set NAME ROLE` to reset an account and its passphrase. Use `node accounts.js disable NAME` to revoke access. Account administration requires access to the local filesystem. See the [session and TLS guide](SANDBOX.md#named-sessions-and-tls) for deployment boundaries.
+
+### Local neural search
+
+Install [Ollama](https://ollama.com/) on the machine serving the dashboard. The embedding model is independent of the optional chat model. Start the server with these commands in PowerShell.
+
+```powershell
+ollama pull all-minilm
+$env:VALKYRIE_EMBED_MODEL = "all-minilm"
+node server.js
+```
+
+On Linux or macOS, pull the same model and run `VALKYRIE_EMBED_MODEL=all-minilm node server.js`. Approve several different simulated recoveries, then search incident memory for `banking refusal at point of sale`. The search method appears alongside the results. Run `npm run evaluate:embeddings` for a four-query synthetic check against a fresh in-memory database.
+
+- **Neural similarity** ranks queries outside the built-in vocabulary by cosine similarity. A score below 0.25 is excluded for a result with no shared concept.
+- **Hybrid search** combines 60% concept similarity with 40% positive neural similarity. Explicit service and outcome filters still apply.
+- **Concept fallback** handles an unavailable encoder, invalid vectors, a 15-second timeout or two ongoing embedding requests. Without an encoder, the default is concept search.
+
+Search sends the query and standardized descriptions of the observed fault and outcome to the local Ollama endpoint. SQLite caches only the standardized descriptions and their embeddings, keyed by model name and digest. Search queries, account names and old model prose stay out of the embedding cache. Scores rank outcomes by similarity.
+
+### Incident assistant
+
+Open **Incident assistant** and type a question or select **Start mic** for one English utterance. The browser may send audio to its speech provider. Use text for private questions. Voice recognition support varies. Read-aloud uses a local English voice when available. VALKYRIE never starts recording automatically.
+
+| Ask | Result |
+| --- | --- |
+| What happened? | Current status, latency, errors and the model brief if present |
+| Forecast at 8 percent | Time to the first breach using the selected forecast basis |
+| Find card failures | Closest verified outcome and the measurements after applying the fix |
+| Agent status | Live or recorded agent states |
+| Recovery plan | The proposed action, stress test and decision status |
+
+The same limited command parser handles voice and text. It reads lab evidence and can query incident memory. It has no action to launch, approve or decline a change. Recognition transcripts stay in the current page unless the question explicitly searches memory, in which case the search term is submitted to the lab.
 
 ## Forecast, search and live progress
 
@@ -38,7 +96,7 @@ The built-in encoder maps telemetry and a small domain vocabulary into nine dime
 
 SQLite stores versioned vectors alongside closed runs and backfills older verified outcomes on startup. Each decision and its vector commit together. Search scans the vectors, so cost grows linearly with verified history. Offline mode computes the same ranking over retained browser records. The reviewer can see up to three related outcomes beyond the existing diagnosis history, without receiving historical model prose.
 
-**Watch a live investigation.** [Enable the optional local model](#optional-local-investigation-agents) and run an incident. Capacity and Dependencies start together. Search, Brief and Review follow. The activity panel updates on each model call and validation result. It shows call counts and elapsed time at the last transition. A fallback keeps invalid advice out of the decision. Reload during a run to reconnect. Completed activity is saved with the incident. Offline mode and simulator-only runs make no model calls.
+**Watch a live investigation.** [Enable the optional local model](#optional-local-investigation-agents) and run an incident. Capacity and Dependencies start together. Search, Brief and Review follow. The activity panel updates on each model call and validation result. It shows call counts and elapsed time at the last transition. A fallback keeps invalid advice out of the decision. Reload during a run to reconnect. Completed activity is saved with the incident. The offline file makes no Ollama calls. The server can run neural search independently of these agents.
 
 ## Trace an outage
 
@@ -150,17 +208,30 @@ To compare the default policy with an experimental second attempt for specialist
 
 The test independently verifies that the model leaves the proposed action, service state and approval status unchanged. It runs one example per scenario. For the four single faults it seeds one prior outcome, including a rollback for payment loss. The compound case starts without a prior outcome. The generated summary is never scored as a successful recovery.
 
+### Measured results · MiniLM retrieval
+
+The [v0.7.0 evaluation](https://github.com/CodeWithN1TRO/Valkyrie-ai/actions/runs/52156445282) seeded a fresh database with four verified outcomes. The built-in vocabulary returned no matches for these four phrases. With `all-minilm` (digest prefix `1b226e2802db`), the expected outcome ranked first for all four.
+
+| Search phrase | Top outcome | Cosine similarity |
+| --- | --- | ---: |
+| insufficient capacity to handle incoming requests | Checkout overload | 0.578 |
+| exhausted available sessions for queries | Pool exhaustion | 0.453 |
+| banking refusal at point of sale | Payment outage | 0.455 |
+| frequent retrieval from persistent storage | Cache regression | 0.296 |
+
+The hybrid query `card failures` returned only the payment outcome. Four document vectors remained in the cache. These fixed examples demonstrate retrieval on a tiny synthetic history. More varied histories and ambiguous requests need separate evaluation.
+
 ### Measured results · Qwen2.5 1.5B
 
-The [v0.6.0 evaluation](https://github.com/CodeWithN1TRO/Valkyrie-ai/actions/runs/52139406731) used Ollama 0.6.8 and model digest prefix `65ec06548149`. Each row covers one synthetic incident. Timings include the complete investigation on the hosted runner. The monitor recorded 52 model calls and 77 state transitions across the five incidents, including one completion event for each role in each incident.
+The [v0.7.0 evaluation](https://github.com/CodeWithN1TRO/Valkyrie-ai/actions/runs/52156445282) used Ollama 0.6.8 and model digest prefix `65ec06548149`. Each row covers one synthetic incident. Timings include the complete investigation on the hosted runner. The monitor recorded 52 model calls and 77 state transitions across the five incidents, including one completion event for each role in each incident.
 
 | Scenario | Source | Capacity | Dependencies | Reviewer recommendation | Time |
 | --- | --- | --- | --- | --- | ---: |
-| Checkout overload | WK-01 | Accepted | Rejected | Scale checkout to 6 replicas | 42.0 s |
-| Pool exhaustion | DB-01 | Accepted | Rejected | Restore the 56-slot connection pool (rechecked) | 40.8 s |
-| Payment outage | PY-01 | Rejected | Accepted | Switch payments to the standby route | 35.5 s |
-| Cache regression | CA-01 | Rejected | Accepted | Roll back the cache policy | 35.9 s |
-| Compound failure | WK-01 | Accepted | Accepted | Escalate | 51.0 s |
+| Checkout overload | WK-01 | Accepted | Rejected | Scale checkout to 6 replicas | 49.1 s |
+| Pool exhaustion | DB-01 | Accepted | Rejected | Restore the 56-slot connection pool (rechecked) | 56.4 s |
+| Payment outage | PY-01 | Rejected | Accepted | Switch payments to the standby route | 45.2 s |
+| Cache regression | CA-01 | Rejected | Accepted | Roll back the cache policy | 45.9 s |
+| Compound failure | CO-02 | Accepted | Accepted | Escalate | 63.6 s |
 
 **The reviewer matched the simulator on four of five first attempts.** For pool exhaustion, the first choice failed its trial. After one recheck the reviewer selected the 56-slot pool, bringing agreement to five of five. The operator still decides whether to apply a simulated fix.
 
@@ -180,7 +251,7 @@ Every run used the same five scenarios. Two specialists reported per scenario. A
 | [Recheck with examples](https://github.com/CodeWithN1TRO/Valkyrie-ai/actions/runs/52116323577) | 6/10 | 5/5 | 5/5 | 5 |
 | [Reviewer recheck only](https://github.com/CodeWithN1TRO/Valkyrie-ai/actions/runs/52117063773) | 6/10 | 5/5 | 5/5 | 1 |
 
-Each experiment with specialist retries spent four additional calls on false alarms and corrected none. The default keeps only the reviewer recheck. The v0.6.0 rerun reproduced the same scores. Follow the links for the logs and exact code used in each experiment.
+Each experiment with specialist retries spent four additional calls on false alarms and corrected none. The default keeps only the reviewer recheck. The [v0.6.0 run](https://github.com/CodeWithN1TRO/Valkyrie-ai/actions/runs/52139406731) and v0.7.0 run reproduced the same aggregate scores. Follow the links for the logs and exact code used in each experiment.
 
 These five examples were also used to refine the prompts. The tool describes each reading’s position relative to its limit, and the reviewer sees the simulator’s pass and fail results. The scores measure how well the agents use that evidence. They cannot establish production accuracy or the truth of every generated explanation.
 
@@ -220,7 +291,7 @@ npm run test:mcp
 
 ## Development
 
-The [v0.6.0 checks](https://github.com/CodeWithN1TRO/Valkyrie-ai/actions/runs/52139406718) passed 37 automated tests, 16 simulator cases and 21 calls through an independent MCP client. Browser checks covered desktop and mobile layouts, search, forecast controls and rejoining a live investigation while two scripted provider requests were pending. Docker Compose and Kubernetes checks verified that a pending review survived a restart and that its approved outcome became searchable.
+The [v0.7.0 checks](https://github.com/CodeWithN1TRO/Valkyrie-ai/actions/runs/52156445301) passed 44 automated tests, 16 simulator cases and 21 calls through an independent MCP client. Browser checks covered desktop and mobile layouts, analyst-to-operator handoff, search, forecasts and rejoining a live investigation. The speech test supplies a scripted recognition result. Microphone quality and browser speech services require separate device testing. Docker Compose and Kubernetes checks verified that a pending review survived a restart and that its approved outcome became searchable.
 
 | File | Purpose |
 | --- | --- |
@@ -234,7 +305,9 @@ The [v0.6.0 checks](https://github.com/CodeWithN1TRO/Valkyrie-ai/actions/runs/52
 | `agents.js` | Concurrent specialists and validated reviewer handoff |
 | `mcp.js` | Read-only tool interface over standard input and output |
 | `evaluate.js` | Reproducible policy benchmark |
-| `server.js` | Loopback HTTP API, session access and SQLite persistence |
+| `server.js`, `accounts.js` | Loopback HTTP or HTTPS, sign-in, revocation, access checks and SQLite |
+| `embeddings.js`, `embed-eval.js` | Local neural embeddings, hybrid retrieval and evaluation |
+| `assistant.js` | Read-only command parser, microphone controls and speech playback |
 | `telemetry.js` | Server measurements and Prometheus histograms |
 | `Dockerfile`, `compose.yaml`, `deploy/kind.yaml` | Disposable deployment options |
 | `app.js`, `index.html`, `style.css` | Shared offline and server dashboard |
@@ -250,4 +323,4 @@ python -m playwright install chromium
 python smoke.py
 ```
 
-This is a single-operator sandbox. It does not connect to production infrastructure, provide multi-user authentication, or claim real-world remediation accuracy.
+This is a local incident lab with a shared history and one pending review at a time. All recovery actions are simulated. The hosted checks measure behavior on synthetic workloads only.
