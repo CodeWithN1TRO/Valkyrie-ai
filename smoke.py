@@ -1,0 +1,36 @@
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+
+with sync_playwright() as p:
+    browser = p.chromium.launch()
+    page = browser.new_page()
+    errors = []
+    page.on('pageerror', lambda e: errors.append(str(e)))
+    page.goto(Path('VALKYRIE.html').resolve().as_uri())
+    for i in range(5):
+        page.select_option('#scenario', str(i))
+        page.click('#launch',timeout=2000)
+        if i == 4:
+            assert page.inner_text('#status') == 'Escalated'
+            break
+        assert page.is_disabled('#launch')
+        page.click('#yes',timeout=2000)
+        assert page.inner_text('#status') == 'Recovered'
+    page.set_viewport_size({'width':375,'height':800})
+    page.select_option('#scenario','1')
+    page.click('#launch')
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    page.check('#drift')
+    page.click('#yes')
+    assert page.inner_text('#status') == 'Rolled back'
+    page.click('#launch')
+    page.click('#no')
+    assert page.inner_text('#status') == 'Declined'
+    page.reload()
+    assert page.locator('#history div').count() == 7
+    with page.expect_download() as download:
+        page.click('#exportLog')
+    assert download.value.suggested_filename == 'valkyrie-runs.json'
+    assert not errors, errors
+    browser.close()
+    print('Browser checks passed')
