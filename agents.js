@@ -27,6 +27,25 @@ function validateReply(reply,tool,format) {
   }
 }
 
+// A fixed, balanced set of examples for a fresh classification. These margins
+// are illustrative, independent of the current readings and scenario.
+function secondOpinion(readings) {
+  const [left,right]=readings.map(r=>r.service);
+  const prompt=[{role:'system',content:'Label two independent measurements. A service above its limit is high. '+
+    'A service at or below its limit is normal. Use only the current pair. Give a brief summary.'}];
+  const sample=(a,b)=>({role:'user',content:JSON.stringify({[left]:a,[right]:b})});
+  for (const [a,b,x,y,summary] of [
+    ['3 percentage points above limit','7 percentage points above limit','high','high','Both exceed their limits.'],
+    ['4 percentage points below limit','1 percentage point above limit','normal','high','Only the second exceeds its limit.'],
+    ['8 percentage points above limit','at limit','high','normal','Only the first exceeds its limit.'],
+    ['at limit','5 percentage points below limit','normal','normal','Neither exceeds its limit.']
+  ]) {
+    prompt.push(sample(a,b),{role:'assistant',content:JSON.stringify({tool:'diagnosis',[left]:x,[right]:y,summary})});
+  }
+  prompt.push(sample(readings[0].margin,readings[1].margin));
+  return prompt;
+}
+
 async function specialist(role, run, ask, onRecheck) {
   const {before,trials}=run.proposal;
   const readings=role.scope.map(i=>{
@@ -63,13 +82,7 @@ async function specialist(role, run, ask, onRecheck) {
         onRecheck();
         // Re-read the same sample in a clean context. Neither the rejected
         // prose nor a list of correct labels is supplied to the model.
-        const secondLook=[
-          {role:'system',content:'Double-check two sensor readings independently. A previous report conflicted with the measurements. '+
-            'Above limit means high. Below or at limit means normal. Both readings can be normal.'},
-          {role:'user',content:readings.map(r=>r.service+' is '+r.margin+'.').join(' ')+
-            ' Return the two labels and a summary in at most 12 words.'}
-        ];
-        reply=await ask(secondLook,role.name,format);
+        reply=await ask(secondOpinion(readings),role.name,format);
         validateReply(reply,tool,format);
         if (!matches(reply)) throw new RejectedReport('signal_mismatch');
       }

@@ -108,9 +108,11 @@ On macOS or Linux, run `VALKYRIE_MODEL=qwen2.5:1.5b node server.js` once the sam
 
 Two specialist conversations share the model. Capacity checks workers and the database pool. Dependencies checks payment loss and cache misses. Specialists start with their assigned service names. The reviewer gets the overall latency and error rate. Each specialist requests measurements, then simulated fixes if a reading exceeds its limit. The measurement tool supplies percentages and describes how far each reading is above or below its limit. The model labels each service `normal` or `high` and summarizes its findings.
 
-The server uses unrounded readings to decide when to require a simulation and to check both labels. A reading exactly at its limit counts as normal. If a report misses one fault or adds an unsupported one, the reviewer receives no findings from that specialist. The other specialist can still contribute.
+The server uses unrounded readings to decide when to require a simulation and to check both labels. A reading exactly at its limit counts as normal. If either label disagrees with the measurements, the specialist gets one more attempt in a fresh context with the same margins. Four fixed examples illustrate all combinations of two labels before the model sees the actual pair. A second failure excludes the whole report. The other specialist can still contribute.
 
-A search call retrieves graph-ranked runbooks, followed by a cited brief. The reviewer receives numeric findings, the retrieved texts and measured outcomes without past model prose. It checks signals and stress trials. Each model request times out after 30 seconds. An unavailable model or invalid reply falls back to simulation. Even a valid recommendation is advisory. Only the deterministic gate can offer an action and only the operator can approve it.
+A search call retrieves graph-ranked runbooks, followed by a cited brief. The reviewer receives numeric findings, the retrieved texts and measured outcomes without past model prose. It checks signals and stress trials. If the reviewer picks a failed trial, it gets one more chance to read the trial results and submit a report. It cannot call another tool during that correction. Each model request times out after 30 seconds.
+
+The trace marks rechecks. Tool errors, malformed specialist replies and unavailable models trigger a fallback to simulation. Rejected explanations stay out of the next prompt. Even a valid recommendation is advisory. Only the deterministic gate can offer an action and only the operator can approve it.
 
 ### Evaluate the model
 
@@ -119,6 +121,8 @@ With `VALKYRIE_MODEL` set and the model available, run `npm run evaluate:live`. 
 - `validSpecialists` counts how many of the two reports passed the tool, format and telemetry checks. A correct report can identify zero faults.
 - `specialists` gives each role's outcome. A `signal_mismatch` means at least one label disagreed with the readings. Other codes distinguish tool order, report shape, empty or overlong summaries, JSON parsing and model availability. The aggregate `specialistOutcomes` counts these results without logging rejected text.
 - `byScope` separates reports from specialists with at least one injected fault from reports where both services were healthy. The evaluator checks accepted reports against the injected faults independently of the telemetry validator.
+- `rechecks` records which roles received a second attempt and why. The summary counts those extra model requests in `extraCalls` and gives the number of successful second attempts in `corrections`.
+- `firstPass` counts accepted specialist reports and matching reviewer recommendations before each role's own recheck. The reviewer can see specialist findings that passed on their second attempt.
 - `source` is the validated citation ID or null when no valid brief was returned.
 - `recommendation` gives the action name when a report passes validation.
 - `review` is the index of a passing simulated action, -1 for an escalation recommendation, or null for a rejected or missing report.

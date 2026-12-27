@@ -223,3 +223,30 @@ test('persistent contradictions or new tool requests stop after one recheck',asy
     assert.deepEqual(result.state,run.original);
   }
 });
+
+test('rechecks cover all label pairs with fixed examples independent of the incident', async()=>{
+  const examples=[];
+  for (const i of [0,1,2]) {
+    const {ask}=scripted([i],i);
+    let snapshot;
+    const result=await coordinate(newIncident(i),async(messages,role,format)=>{
+      const reply=await ask(messages,role,format);
+      if (role!=='Capacity' || reply.tool!=='diagnosis') return reply;
+      if (!snapshot) {
+        snapshot=JSON.parse(messages.at(-1).content).readings;
+        return {...reply,workers:reply.workers==='normal'?'high':'normal'};
+      }
+      examples.push(messages);
+      return reply;
+    });
+    assert.deepEqual(result.rechecks,{Capacity:'signal_mismatch'});
+    assert.deepEqual(result.findings[0].faults,i<2?[i]:[]);
+    const prompt=examples.at(-1);
+    const labels=prompt.filter(m=>m.role==='assistant').map(m=>JSON.parse(m.content));
+    assert.deepEqual(labels.map(r=>r.workers+'/'+r.database).sort(),
+      ['high/high','high/normal','normal/high','normal/normal']);
+    assert.deepEqual(prompt.slice(0,-1),examples[0].slice(0,-1));
+    assert.deepEqual(JSON.parse(prompt.at(-1).content),
+      Object.fromEntries(snapshot.map(r=>[r.service,r.margin])));
+  }
+});

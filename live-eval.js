@@ -59,15 +59,19 @@ async function evaluate(model) {
     specialistOutcomes[outcome]=(specialistOutcomes[outcome]??0)+1;
   }
   const firstPass={specialists:0,agreements:0};
+  const corrections={specialists:0,reviewer:0};
   let extraCalls=0;
   for (const row of rows) {
     extraCalls+=Object.keys(row.rechecks).length;
     for (const [role,outcome] of Object.entries(row.specialists)) {
-      if (outcome==='accepted' && !row.rechecks[role]) firstPass.specialists++;
+      if (outcome!=='accepted') continue;
+      if (row.rechecks[role]) corrections.specialists++;
+      else firstPass.specialists++;
     }
-    if (row.agrees && !row.rechecks.Review) firstPass.agreements++;
+    if (row.agrees && row.rechecks.Review) corrections.reviewer++;
+    else if (row.agrees) firstPass.agreements++;
   }
-  const stats={model,cases:rows.length,firstPass,extraCalls,
+  const stats={model,cases:rows.length,firstPass,corrections,extraCalls,
     specialists:rows.reduce((n,r)=>n+r.validSpecialists,0),
     specialistOutcomes,byScope,
     cited:rows.filter(r=>r.source).length,reviewed:rows.filter(r=>r.review!==null).length,
