@@ -8,7 +8,7 @@ async function openPage(service) {
   const mode = service ? 'server' : 'offline';
   const elements = {};
   function node() {
-    return {dataset:{}, replaceChildren(){}, append(){}};
+    return {style:{},setAttribute(){},dataset:{}, replaceChildren(){}, append(){}};
   }
   function getElementById(id) {
     assert.ok(html.includes('id="'+id+'"'),id+' missing from HTML');

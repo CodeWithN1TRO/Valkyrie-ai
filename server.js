@@ -46,7 +46,7 @@ function createService(filename, ask = null) {
   const monitor = telemetry();
   const metricsKey = randomBytes(32).toString('hex');
   const token = randomBytes(32).toString('hex');
-  const files = new Map(['index.html','engine.js','knowledge.js','investigation.js','app.js','style.css'].map(file =>
+  const files = new Map(['index.html','engine.js','knowledge.js','investigation.js','map.js','app.js','style.css'].map(file =>
     ['/'+file,readFileSync(join(__dirname,file),'utf8')]));
   files.set('/index.html', files.get('/index.html').replace('data-mode="offline"', 'data-mode="server"'));
   const recent = () => db.prepare('SELECT data FROM runs ORDER BY rowid DESC LIMIT 100')

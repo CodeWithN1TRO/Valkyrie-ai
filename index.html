@@ -3,10 +3,10 @@
 <link rel="stylesheet" href="style.css">
 <body>
 
-<header><strong><svg width="36" height="30" viewBox="0 0 36 30" fill="#b5a5ff"><path d="M0 1l11 4 7 13L25 5 36 1 18 30Z"/><path fill="#67ebca" d="M14 0h8l-4 9Z"/></svg>VALKYRIE</strong><div class="row"><small id="model">Simulation</small><em id="mode">● Offline lab</em></div></header>
+<header><strong><svg width="36" height="30" viewBox="0 0 36 30" fill="#b5a5ff"><path d="M0 1l11 4 7 13L25 5 36 1 18 30Z"/><path fill="#67ebca" d="M14 0h8l-4 9Z"/></svg>VALKYRIE</strong><div class="row"><small id="model">Simulation</small><a href="#review">Recovery</a><a href="#history">History</a><em id="mode">● Offline lab</em></div></header>
 <main>
-<div class="row"><div><small>OPERATIONS &nbsp; / &nbsp; SANDBOX 01</small><h1>Incident lab</h1></div>
-<nav><select id="scenario" aria-label="Failure scenario"></select><button class="primary" id="launch">Run incident</button></nav></div>
+<div class="row"><div><small>SANDBOX 01 &nbsp; / &nbsp; CHECKOUT</small><h1>Incident lab</h1></div>
+<nav><select id="scenario" aria-label="Failure scenario"></select><button class="primary" id="launch">Run incident ↗</button></nav></div>
 <p id="notice" role="status" hidden></p>
 <section id="runtime" hidden aria-label="Live VALKYRIE server metrics">
   <div class="row"><h2>Lab server</h2><div class="row">
@@ -24,11 +24,34 @@
 </section>
 <div class="row section-label"><small>SIMULATED CHECKOUT</small><small>Targets &lt; 350 ms · &lt; 1% errors</small></div>
 <div class="metrics" id="metrics"></div>
-<div class="grid"><section><div class="row"><h2>Checkout latency</h2><small>SIMULATED · 5s / SAMPLE</small></div>
-<svg id="chart" viewBox="0 0 540 184" role="img" aria-label="Simulated checkout latency in milliseconds"></svg>
-<div class="row"><small>−4 min</small><small>Target &lt; 350 ms</small><small>Now</small></div>
-<hr><div class="row"><h2>Service signals</h2><small>Current sample</small></div><div id="signals"></div></section>
-<section><div class="row"><h2>Investigation</h2><span class="tag" id="status"></span></div><hr><div id="trace" aria-live="polite"></div></section></div>
+<div class="grid atlas">
+  <section class="network">
+    <div class="row">
+      <h2>Service map</h2>
+      <select id="phase" aria-label="Map snapshot">
+        <option value="before">At detection</option>
+        <option value="current">Current state</option>
+      </select>
+    </div>
+    <div class="canvas" id="nodes" role="group" aria-label="Select a service to inspect its signals and runbooks">
+      <svg id="edges" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"></svg>
+    </div>
+    <div class="row legend"><small id="impact"></small><small>Caller → dependency</small></div>
+  </section>
+  <section class="inspector">
+    <small>SELECTED SERVICE</small>
+    <div class="row"><h2 id="serviceName"></h2><span class="tag" id="reading"></span></div>
+    <p id="serviceNote"></p>
+    <div class="row"><h3>Runbooks</h3><small id="sourceCount"></small></div>
+    <input id="query" type="search" maxlength="200" placeholder="Search all runbooks…" aria-label="Search all runbooks">
+    <div id="sources"></div>
+  </section>
+</div>
+<section id="brief" hidden>
+  <div class="row"><h2>Local model brief</h2><button id="reference"></button></div>
+  <p id="insight"></p>
+  <small>Generated interpretation · Check the cited runbook before approving.</small>
+</section>
 <section id="review">
 <div class="row"><h2 id="headline">Recovery preview</h2><small id="scenarioLabel"></small></div>
 <p id="summary"></p>
@@ -44,10 +67,20 @@
 <p>These simulations cannot be approved. Each pair starts from the original incident.</p>
 <div id="pairs"></div></div></details>
 </section>
+<div class="grid"><section><div class="row"><h2>Checkout latency</h2><small>SIMULATED · 5s / SAMPLE</small></div>
+<svg id="chart" viewBox="0 0 540 184" role="img" aria-label="Simulated checkout latency in milliseconds"></svg>
+<div class="row"><small>−4 min</small><small>Target &lt; 350 ms</small><small>Now</small></div>
+<hr><div class="row"><h2>Service signals</h2><small>Current sample</small></div><div id="signals"></div></section>
+<section><div class="row"><h2>Investigation</h2><span class="tag" id="status"></span></div><hr><div id="trace" aria-live="polite"></div></section></div>
+<section id="outcomes" hidden>
+  <div class="row"><h2>Prior outcomes at detection</h2><small id="recall"></small></div>
+  <ul id="examples"></ul>
+</section>
 <section style="margin-top:16px"><div class="row"><h2>Run history</h2><button id="exportLog">Export JSON ↓</button></div><div id="history"></div></section>
 <p>All workloads and recovery actions are simulated. No actions affect real infrastructure.</p></main>
 <script src="engine.js"></script>
 <script src="knowledge.js"></script>
 <script src="investigation.js"></script>
+<script src="map.js"></script>
 <script src="app.js"></script>
 </body></html>

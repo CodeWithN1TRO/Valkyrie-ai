@@ -35,3 +35,11 @@ jobs:
         env:
           LAB_RUNNER: ${{ runner.environment }}
         run: bash deploy/verify.sh
+      - name: Package the tested offline dashboard
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: VALKYRIE-offline
+          path: VALKYRIE.html
+          if-no-files-found: error
+          retention-days: 7

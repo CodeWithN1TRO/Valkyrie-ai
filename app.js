@@ -126,7 +126,10 @@ function compare() {
 }
 el('traffic').oninput = compare;
 
+const showMap=createMap(el);
+
 function render() {
+  showMap(run);
   const m = observe(run?.state || normal);
   const p = run?.proposal, choice = p?.choice;
   const pending = run?.status === 'Review';
@@ -207,7 +210,7 @@ el('exportLog').onclick = () => {
   setTimeout(() => URL.revokeObjectURL(a.href),1000);
 };
 if (connected) {
-  token = location.hash.slice(1) || sessionStorage.getItem(key);
+  token = /^#[0-9a-f]{64}$/.test(location.hash) ? location.hash.slice(1) : sessionStorage.getItem(key);
   if (token) sessionStorage.setItem(key,token);
   history.replaceState(null,'',location.pathname);
 }

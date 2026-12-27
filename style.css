@@ -65,3 +65,67 @@ button:focus-visible, select:focus-visible,summary:focus-visible{outline:2px sol
   .runtime-stats output { font-size:14px }
   .runtime-stats small { font-size:10px }
 }
+
+/* Dependency explorer */
+header a {font-size:13px;color:#c4cce0;text-decoration:none;padding:6px 4px}
+header a:hover {color:white;text-decoration:underline}
+header em {border:1px solid #255048;background:#102c2a;border-radius:30px;padding:7px 12px}
+header>div small {border-right:1px solid #374055;padding-right:16px}
+h3 {font-size:14px;margin:0}
+.atlas {align-items:stretch;grid-template-columns:minmax(0,1.65fr) minmax(345px,1fr)}
+.network {display:flex;flex-direction:column;overflow:hidden;padding:0}
+.network>.row {padding:16px 20px}
+.network select {font-size:12px;padding:7px 10px;background:#171e2d}
+.canvas {
+  flex:1;position:relative;min-height:300px;
+  border-block:1px solid var(--line);
+  background:radial-gradient(#2b3246 1px,transparent 1.2px) 0 0/17px 17px,
+    radial-gradient(ellipse at center,#1e2241 0%,#0d1220 80%);
+}
+#edges {position:absolute;width:100%;height:100%;inset:0;pointer-events:none}
+#edges path {stroke:#53637c;stroke-width:1.6;vector-effect:non-scaling-stroke;fill:none}
+#edges .selected {stroke:#b3a2ff;stroke-width:2.2}
+#edges .hot {stroke:#ff917b;stroke-dasharray:5 4;stroke-width:2.2}
+.service {
+  --node:#67e6c9;--bg:#12232a;--rim:#2e5c5d;
+  position:absolute;transform:translate(-50%,-50%);width:24%;max-width:128px;
+  display:grid;grid-template-columns:1fr;justify-items:center;gap:3px;
+  background:var(--bg);border:1px solid var(--rim);border-radius:12px;padding:9px 2px;
+  box-shadow:0 5px 14px #0004;font-size:13px;
+}
+.service[data-health=Fault] {--node:#ff9c8c;--bg:#341e29;--rim:#a75252}
+.service[data-health=Impacted] {--node:#ffce7e;--bg:#32281e;--rim:#916935}
+.service[aria-pressed=true] {outline:2px solid var(--purple);outline-offset:3px;box-shadow:0 0 30px #8772ea38}
+.service:hover {border-color:white}
+.service svg {width:20px;height:20px;stroke:var(--node);stroke-linecap:round;stroke-linejoin:round;stroke-width:1.8;fill:none}
+.service small {color:var(--node);font:11px monospace}
+.inspector>small {font-size:11px;letter-spacing:1.3px;color:#b1a4ff}
+.inspector h2 {font-size:22px;letter-spacing:-.6px}
+.inspector>.row {margin:8px 0}
+.inspector p {font-size:13px}
+#query {border-radius:8px;border:1px solid #323c52;background:#0c101a;color:#eef1fa;padding:10px 12px;font:14px system-ui;width:100%}
+#query:focus-visible {outline:2px solid var(--purple)}
+#sources {overflow:auto;max-height:190px;color:#bfc8d9;font-size:13px;margin-top:8px;scrollbar-color:#4b5074 transparent}
+#sources details {border-bottom:1px solid var(--line)}
+#sources summary {padding:10px 0;margin:0;line-height:1.5;font-weight:550}
+#sources p {margin:0 0 12px}
+#brief {margin-bottom:16px;overflow-wrap:anywhere;border-color:#4e4678}
+#outcomes ul {font-size:13px;color:#b9c4d4;padding-left:16px;line-height:1.7;margin-bottom:0}
+#review, #history, #sources {scroll-margin-top:16px}
+@media(max-width:880px) {
+  .atlas {grid-template-columns:1fr}
+  .service {max-width:112px}
+  #sources {max-height:215px}
+}
+@media(max-width:540px) {
+  header a,header>div small {display:none}
+  header em {padding:5px 8px;font-size:11px}
+  .network>.row {padding:12px}
+  .network .legend small {font-size:10px}
+  .service {font-size:11px;width:26%;border-radius:9px;padding:8px 1px}
+  .service small {font-size:10px}
+  .canvas {min-height:268px}
+  .service svg {height:18px;width:18px}
+  .network select {max-width:48%}
+  #sources {max-height:240px}
+}
