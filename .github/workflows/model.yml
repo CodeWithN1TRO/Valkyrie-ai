@@ -24,8 +24,8 @@ jobs:
       - name: Start isolated loopback model
         run: |
           docker run -d --name adviser -p 127.0.0.1:11434:11434 -e OLLAMA_NUM_PARALLEL=1 ollama/ollama:0.6.8
-          curl --retry 12 --retry-delay 2 --retry-connrefused -fsS http://127.0.0.1:11434/api/version
-          docker exec adviser ollama pull "$VALKYRIE_MODEL"
+          curl --retry 15 --retry-all-errors --retry-delay 2 --max-time 5 -fsS http://127.0.0.1:11434/api/version
+          curl --retry 2 --retry-all-errors -fsS http://127.0.0.1:11434/api/pull -d '{"model":"qwen2.5:1.5b","stream":false}'
           docker exec adviser ollama list
       - name: Exercise all five incidents without production data
         run: node live-eval.js
