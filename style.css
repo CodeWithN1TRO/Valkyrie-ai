@@ -39,3 +39,9 @@ section,article{box-shadow:0 6px 18px #0001}
 button:focus-visible, select:focus-visible,summary:focus-visible{outline:2px solid var(--green);outline-offset:3px}
 @media(max-width:850px){.metrics svg{display:none}}
 @media(max-width:440px){nav{width:100%}#scenario{flex:1;min-width:0;width:145px}#launch{padding-inline:10px}header{padding:13px 4%}header #model{display:none}.row{gap:8px}.metrics{margin-top:18px}}
+
+#traffic { width:100%; margin:0 0 6px; cursor:pointer }
+#percent { font:600 14px monospace; color:var(--purple); margin-left:6px }
+#paired h3 { font-size:15px; margin:0 0 5px }
+#paired #pairs { border:0; padding:0 }
+#pairs .row { font-size:13px; overflow-wrap:anywhere }

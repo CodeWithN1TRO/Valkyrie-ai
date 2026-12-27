@@ -40,6 +40,14 @@ async function test() {
       page.drift.checked=value===2;
       await page[button].onclick();
     }
+    if (outcome==='Escalated') {
+      assert.equal(page.paired.hidden,false);
+      page.traffic.value='100';
+      page.traffic.oninput();
+      assert.equal(page.percent.textContent,'+100%');
+      assert.equal(page.decision.hidden,true);
+      assert.equal(page.yes.disabled,true);
+    }
     assert.equal(page.status.textContent,outcome);
     assert.equal(JSON.parse(log)[0].status,outcome);
   }

@@ -76,7 +76,10 @@ test('rollback, rejection and compound escalation',async t=>{
 test('a model can inspect evidence but cannot approve',async t=>{
   const replies=[{tool:'signals'},{tool:'history'},{tool:'stress'},
     {tool:'report',action:0,summary:'Worker load is high.'}];
-  const {request}=await lab(t,':memory:',async ()=>replies.shift());
+  const {request}=await lab(t,':memory:',async (_,role)=>{
+    if (role==='Review') return replies.shift();
+    throw Error('Specialist offline');
+  });
   const run=await (await request('/api/runs',{scenario:0})).json();
   assert.equal(run.status,'Review');
   assert.deepEqual(run.advisory.tools,['signals','history','stress']);

@@ -16,7 +16,7 @@ node server.js
 
 Open the full link printed in the terminal. Its fragment contains a temporary access token. Keep it private. The browser saves the token for the tab and removes it from the address bar. Each restart issues a new link. The lab binds to the local loopback interface and keeps reviews in `.valkyrie/lab.sqlite`.
 
-**Offline option** — Open `index.html` directly, keeping the scripts and stylesheet beside it. To bundle the offline version into one file, run `python build.py` with Python 3 and open `VALKYRIE.html`. This mode uses browser storage when available and skips the server and optional AI adviser.
+**Offline option** — Open `index.html` directly, keeping the scripts and stylesheet beside it. To bundle the offline version into one file, run `python build.py` with Python 3 and open `VALKYRIE.html`. This mode uses browser storage when available and skips the server and optional AI advisers.
 
 ## Two-minute demo
 
@@ -26,7 +26,7 @@ Open the full link printed in the terminal. Its fragment contains a temporary ac
 | Reload the server dashboard and approve | The pending plan survives the reload. Verification records the result. |
 | Run the same scenario again | Incident memory retrieves the previous verified fix. |
 | Enable **Triple traffic** before approval | Verification fails and restores the degraded snapshot. A rollback does not resolve the underlying incident. |
-| Select **Compound failure** | No single action passes. The lab escalates without offering approval. |
+| Select **Compound failure** | No single action passes. Compare the six paired experiments at +10% and +100% traffic. The case stays escalated. |
 
 Each run starts from a fresh baseline. Inspect previous runs in the history panel and export them as JSON. The server shows the latest 100 runs and retains older rows locally. Offline mode keeps up to 30 runs. Browser storage may be unavailable for file URLs.
 
@@ -38,7 +38,24 @@ Each run starts from a fresh baseline. Inspect previous runs in the history pane
 4. **Review.** The operator can approve or decline one pending plan. The server rechecks the stored state. A conditional database update prevents simultaneous decisions from closing a review twice.
 5. **Verify.** Check the new sample, then commit the simulated change or restore the original snapshot.
 
-### Optional local language model
+The traffic slider changes the comparison only. Single fixes and pairs are re-evaluated from the original snapshot. A paired recovery can never be submitted for approval.
+
+## Reproduce the benchmark
+
+Run `npm run evaluate` or `node evaluate.js --json`. Each policy sees five incident types at 25 starting loads (81% to 129% in two-point increments). The first policy always attempts the classifier's choice. The second requires both simulated trials to pass. Each proposed action is evaluated as if approved, under three different traffic changes.
+
+| Traffic at verification | Policy | Recovered | Failed attempts | Escalated | Of those, recoverable |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Unchanged | Classifier | 100 | 25 | 0 | 0 |
+| Unchanged | Simulation gate | 85 | 0 | 40 | 15 |
+| +10% | Classifier | 85 | 40 | 0 | 0 |
+| +10% | Simulation gate | 85 | 0 | 40 | 0 |
+| +25% | Classifier | 57 | 68 | 0 | 0 |
+| +25% | Simulation gate | 57 | 28 | 40 | 0 |
+
+At +10%, the gate turns 40 failed attempts into escalations. With steady traffic, the same policy skips 15 fixes that would have worked. At +25%, 28 approved changes still fail. Verification and rollback therefore remain necessary. The benchmark uses the same synthetic capacity model for planning and scoring. It measures the trade-off in this simulator only and does not evaluate language models.
+
+## Optional local investigation agents
 
 With Ollama running locally and a downloaded chat model that supports JSON, set `VALKYRIE_MODEL` to its installed model name before starting the server. For example, in PowerShell, if you already have `qwen3:4b` locally:
 
@@ -47,7 +64,42 @@ $env:VALKYRIE_MODEL = "qwen3:4b"
 node server.js
 ```
 
-The adviser requests read-only evidence from `signals`, `history` and `stress`. The first and last are required before it can report. The tool loop permits four turns and 15 seconds per request. The model may recommend a passing action or escalation. Its text is advisory and never controls the approval endpoint. Invalid responses or an unavailable model trigger a visible fallback to the simulator. By default the entire demo runs without a language model.
+The server runs two specialist conversations concurrently using the same model. Capacity checks worker and database saturation. Dependencies checks payment failures and cache misses. Each specialist must request measurements and simulate suspected fixes. Unsupported findings are dropped. Only validated fault indices pass to the reviewer, which can request signals, historical outcomes and stress tests.
+
+Each specialist gets up to three turns. The reviewer gets up to four. Each model request times out after 15 seconds. Unavailable roles fall back to simulator evidence. The dashboard labels model commentary separately and includes it in the JSON export. A reviewer's suggestion is advisory. Only the deterministic gate can offer an action and only the operator can approve it.
+
+## Read-only MCP server
+
+Run `node mcp.js` through a local MCP client supporting the [2025-11-25 protocol](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle). The process waits for newline-delimited JSON-RPC messages on standard input. It creates fresh synthetic scenarios and has no connection to your run history, model or approval server. No access token is required.
+
+Example client configuration (replace the path with your absolute checkout path on the machine running the client):
+
+```json
+{
+  "mcpServers": {
+    "valkyrie": {
+      "command": "node",
+      "args": ["C:/projects/valkyrie-ai/mcp.js"]
+    }
+  }
+}
+```
+
+| Tool | Inputs | Output |
+| --- | --- | --- |
+| `list_scenarios` | None | Scenario names and target limits |
+| `inspect_incident` | `scenario` | Telemetry and nearest class |
+| `simulate_recovery` | `scenario`, optional `increase` from 0 to 100 | Trial outcomes and any paired experiments |
+| `traffic_limits` | `scenario` | Maximum passing extra traffic for each single fix at 1% increments |
+
+Try asking the client “For Compound failure, which pair passes at 10% extra traffic? Does it still work at 100%?” The server only simulates changes. It has no write tools.
+
+For the independent MCP interoperability check, install the optional test dependency in a Python virtual environment and run:
+
+```sh
+python -m pip install mcp==1.29.0
+npm run test:mcp
+```
 
 ## Development
 
@@ -55,9 +107,12 @@ The adviser requests read-only evidence from `signals`, `history` and `stress`. 
 | --- | --- |
 | `engine.js` | Synthetic telemetry, classification, trial comparison and rollback |
 | `investigation.js` | Evidence collection, similar incidents and bounded model loop |
+| `agents.js` | Concurrent specialists and validated reviewer handoff |
+| `mcp.js` | Read-only tool interface over standard input and output |
+| `evaluate.js` | Reproducible policy benchmark |
 | `server.js` | Loopback HTTP API, session access and SQLite persistence |
 | `app.js`, `index.html`, `style.css` | Shared offline and server dashboard |
-| `test.js`, `server.test.js`, `ui-test.js` | Simulator, API, model contracts and dashboard logic |
+| `test.js`, `*.test.js`, `ui-test.js` | Simulator, API, model contracts and dashboard logic |
 
 Run `npm test` with Node 24+ and Python 3 available as `python`. The suite includes 16 synthetic workload cases, restart and concurrency checks, model doubles, and dashboard scripts running with DOM doubles against a real local HTTP server. The model tests use scripted responses. The synthetic cases share the simulator's assumptions and do not measure real production accuracy.
 

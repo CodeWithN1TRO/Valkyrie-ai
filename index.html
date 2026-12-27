@@ -21,7 +21,13 @@
 <label><input type="checkbox" id="drift"> Triple traffic after approval to test rollback</label>
 <nav style="justify-content:start"><button class="primary" id="yes">Approve recovery</button><button id="no">Decline</button></nav>
 </div>
-<details hidden id="comparison"><summary>Compare all recovery trials</summary><div id="trials"></div></details>
+<details hidden id="comparison"><summary>Compare all recovery trials</summary><label for="traffic">Explore extra traffic <output id="percent" for="traffic">+10%</output></label>
+<input id="traffic" type="range" min="0" max="100" step="5" value="10">
+<p id="forecast" aria-live="polite"></p>
+<div id="trials"></div>
+<div id="paired" hidden><h3>Paired experiments</h3>
+<p>These simulations cannot be approved. Each pair starts from the original incident.</p>
+<div id="pairs"></div></div></details>
 </section>
 <section style="margin-top:16px"><div class="row"><h2>Run history</h2><button id="exportLog">Export JSON ↓</button></div><div id="history"></div></section>
 <p>All workloads and recovery actions are simulated. No actions affect real infrastructure.</p></main>

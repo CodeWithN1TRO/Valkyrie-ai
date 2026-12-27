@@ -42,15 +42,21 @@ function investigate(state, history = []) {
   trace.push(['Incident memory', memory], ['Simulator', probes.stress],
     ['Policy', choice ? 'Operator approval required.' :
       'No single action satisfies both limits. Escalated to an operator.']);
+  if (proposal.pairs.length) {
+    const candidate = proposal.pairs.find(t=>t.pass);
+    const summary = candidate ? candidate.action+' passes in simulation. This pair cannot be approved.'
+      : 'No pair passed the stress test.';
+    trace.splice(-1,0,['Paired experiments',summary]);
+  }
   return {trace, probes, proposal};
 }
 
 // The caller supplies a local model transport so protocol tests can run offline.
-async function consult(proposal, probes, ask) {
+async function consult(proposal, probes, ask, specialists = []) {
   const messages = [
     {role: 'system', content: 'Investigate a simulated checkout incident. Return one JSON object per turn. First request evidence with {"tool":"signals"}, {"tool":"history"}, or {"tool":"stress"}. Each tool is read-only, one use each. After checking signals and stress, return {"tool":"report","action":0,"summary":"brief explanation"}. action is the numeric index of a passing change, or -1 to escalate. Never invent evidence.'},
     {role: 'user', content: JSON.stringify({ms:proposal.before.ms, errorPct:proposal.before.error,
-      actions:engine.actions, limits:'latency < 350 ms and errors < 1% at both loads'})}
+      specialists, actions:engine.actions, limits:'latency < 350 ms and errors < 1% at both loads'})}
   ];
   const used = new Set();
   for (let turn = 0; turn < 4; turn++) {

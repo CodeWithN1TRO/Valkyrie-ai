@@ -4,8 +4,8 @@ const {readFileSync, mkdirSync} = require('node:fs');
 const {join} = require('node:path');
 const {randomBytes} = require('node:crypto');
 const {DatabaseSync} = require('node:sqlite');
-const {newIncident, resolveIncident, consult} = require('./investigation');
-const {actions} = require('./engine');
+const {newIncident, resolveIncident} = require('./investigation');
+const {coordinate} = require('./agents');
 
 const fail = (status, message) => { throw Object.assign(Error(message), {status}); };
 
@@ -77,17 +77,8 @@ function createService(filename, ask = null) {
         if (planning || current()) fail(409,'Finish the active investigation first.');
         planning=true;
         try {
-          const run=newIncident(input.scenario,recent());
-          if (ask) {
-            try {
-              const report = await consult(run.proposal,run.probes,ask);
-              run.advisory = report;
-              const advice = report.action === -1 ? 'Escalate' : actions[report.action];
-              run.trace.splice(-1,0,['Local model · '+report.tools.join(' / '),advice+' — '+report.summary]);
-            } catch {
-              run.trace.splice(-1,0,['Local model unavailable','Model timed out or returned an invalid report. Using verified simulation only.']);
-            }
-          }
+          const initial = newIncident(input.scenario,recent());
+          const run = ask ? await coordinate(initial,ask) : initial;
           if (current()) fail(409,'A second investigation is active.');
           db.prepare('INSERT INTO runs VALUES(?,?,?)').run(run.id,run.status,JSON.stringify(run));
           return send(201,run);

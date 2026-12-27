@@ -107,6 +107,25 @@ function box(tag, text, className = '') {
   return node;
 }
 
+function compare() {
+  if (!run) return;
+  const increase = Number(el('traffic').value);
+  const {trials,pairs} = explore(run.original, increase);
+  const count = trials.filter(t=>t.pass).length;
+  el('percent').textContent = '+'+increase+'%';
+  el('forecast').textContent = count+' of 4 single changes pass. Approval always uses the original +10% test.';
+  function resultRow(t) {
+    const row = box('div',t.action,'row');
+    row.append(box('small',t.stress.ms+' ms · '+t.stress.error+'% errors · '+
+      (t.pass?'Pass':'Fail'),t.pass?'good':'warn'));
+    return row;
+  }
+  el('trials').replaceChildren(...trials.map(resultRow));
+  el('paired').hidden = !pairs.length;
+  el('pairs').replaceChildren(...pairs.map(resultRow));
+}
+el('traffic').oninput = compare;
+
 function render() {
   const m = observe(run?.state || normal);
   const p = run?.proposal, choice = p?.choice;
@@ -149,12 +168,8 @@ function render() {
   el('drift').checked = false;
   el('comparison').hidden = !run;
   el('comparison').open = status === 'Escalated';
-  el('trials').replaceChildren(...(p?.trials || []).map(t => {
-    const row = box('div',t.action,'row');
-    row.append(box('small',t.stress.ms+' ms · '+t.stress.error+'% errors at +10% · '+
-      (t.pass?'Pass':'Fail'), t.pass?'good':'warn'));
-    return row;
-  }));
+  el('traffic').value = '10';
+  compare();
   el('history').replaceChildren(...records.map(item => {
     const row = box('div',new Date(item.time).toLocaleString()+' · '+item.name+' · '+item.status,'row');
     const view = box('button', item.id===run?.id ? 'Selected' : 'Inspect');

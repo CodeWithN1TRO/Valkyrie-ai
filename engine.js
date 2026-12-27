@@ -31,18 +31,38 @@ function predict(m){
     .sort((a,b)=>a.d-b.d).slice(0,5);
   return ranked.sort((a,b)=>ranked.filter(r=>r.i===b.i).length-ranked.filter(r=>r.i===a.i).length)[0].i;
 }
-function plan(state){
-  const before=observe(state);
-  if(healthy(before))return null;
-  const hypothesis=predict(before);
-  const trials=actions.map((action,i)=>{
-    const next=apply(state,i);
-    const after=observe(next);
-    const stress=observe({...next,requests:next.requests*1.1});
-    return {action,i,after,stress,pass:healthy(after)&&healthy(stress)};
-  });
-  const choice=trials.find(t=>t.i===hypothesis&&t.pass) || trials.find(t=>t.pass);
-  return {before,hypothesis,trials,choice};
+// Run each experiment against the same immutable incident snapshot.
+// Pair searches are explanatory only and never enter the approval path.
+function trial(state, indices, increase) {
+  const next = indices.reduce((snapshot, index) => apply(snapshot,index), state);
+  const after = observe(next);
+  const stress = observe({...next, requests:next.requests * (1 + increase / 100)});
+  return {indices,action:indices.map(i=>actions[i]).join(' + '),
+    after,stress,pass:healthy(after) && healthy(stress)};
+}
+
+function explore(state, increase=10) {
+  if (!Number.isInteger(increase) || increase<0 || increase>100)
+    throw RangeError('Traffic increase must be an integer between 0 and 100');
+  const trials = actions.map((_,i)=>({...trial(state,[i],increase),i}));
+  const pairs = [];
+  if (!trials.some(t=>t.pass)) {
+    for (let i=0; i<actions.length; i++) {
+      for (let j=i+1; j<actions.length; j++) {
+        pairs.push(trial(state,[i,j],increase));
+      }
+    }
+  }
+  return {increase,trials,pairs};
+}
+
+function plan(state) {
+  const before = observe(state);
+  if (healthy(before)) return null;
+  const hypothesis = predict(before);
+  const {trials,pairs} = explore(state);
+  const choice = trials.find(t=>t.i===hypothesis && t.pass) || trials.find(t=>t.pass);
+  return {before,hypothesis,trials,pairs,choice};
 }
 function start(state){
   const proposal=plan(state);
@@ -60,4 +80,4 @@ function decide(run,approve,drift=false){
   return {...run,verification,state:healthy(verification)?next:run.state,
     status:healthy(verification)?'Recovered':'Rolled back'};
 }
-if(typeof module!=='undefined')module.exports={actions,faults,signals,apply,normal,inject,observe,plan,start,decide,healthy};
+if(typeof module!=='undefined')module.exports={actions,faults,signals,apply,normal,inject,observe,explore,plan,start,decide,healthy};
