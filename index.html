@@ -1,95 +1,31 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<!doctype html><html lang="en" data-mode="offline"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>VALKYRIE / Incident lab</title>
-<style>
-*{box-sizing:border-box}body{margin:0;background:#0b0e14;color:#eef1fa;font:14px system-ui;--green:#64e6c1;--red:#ff9079;--line:#293141;--purple:#afa0ff}
-header,.row,nav{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
-header{border-bottom:1px solid var(--line);padding:18px 5%;background:#10131c}
-strong{letter-spacing:3px;font-size:16px;display:flex;align-items:center;gap:12px}
-main{width:min(1140px,92%);margin:36px auto}h1{font-size:32px;letter-spacing:-1.2px;margin:4px 0}h2{font-size:16px;margin:0}p{line-height:1.6;color:#a8b3c9;margin:6px 0 14px}
-small,em{font:12px monospace;color:#a0adc5}em{color:var(--green)}button,select{border-radius:8px;padding:11px 15px;background:#1a2030;border:1px solid #374055;font:600 13px system-ui;color:inherit;cursor:pointer}button:hover,select:hover{border-color:var(--purple)}button.primary{background:#b9abff;color:#141126;border-color:transparent}button.primary:hover{background:#cec4ff}button:disabled,select:disabled{opacity:.45;cursor:default}
-section,article{background:#121721;border:1px solid var(--line);border-radius:14px;padding:21px;min-width:0}
-.grid,.metrics{display:grid;grid-template-columns:1.55fr 1fr;gap:16px;margin:16px 0}.metrics{grid-template-columns:repeat(3,1fr);margin-top:24px}
-b{display:block;margin-top:8px;font-size:27px;font-weight:550;letter-spacing:-.7px}i{color:#a0adc5;font:13px monospace}.warn{color:var(--red)}.good{color:var(--green)}.tag{font:12px monospace;background:#211f3b;color:#c5baff;padding:7px 11px;border-radius:6px}
-#chart{width:100%;display:block;margin:14px 0}hr{border:none;border-top:1px solid var(--line);margin:18px 0}
-#trace div{border-left:1px solid #494562;padding:0 0 18px 18px;position:relative;margin-left:5px;color:#abb6cc;line-height:1.5;font-size:13px}
-#trace div:before{content:'';width:8px;height:8px;position:absolute;left:-5px;top:5px;border-radius:50%;background:var(--purple);box-shadow:0 0 0 4px #24243a}
-#trace div:last-child{padding-bottom:0;border-color:transparent}#trace span{display:block;color:#ebebfa;font-weight:600;margin-bottom:3px}
-label{display:block;color:#bcc6d9;font-size:13px;margin:18px 0}input{accent-color:var(--purple)}
-summary{cursor:pointer;color:#c6bcff;margin-top:16px}#history div,details div{border-top:1px solid var(--line);padding:12px 0;margin-top:9px;font-size:13px}
-#review{background:linear-gradient(120deg,#201e35,#15192a);border-color:#3c385b}
-@media(max-width:750px){.grid{grid-template-columns:1fr}section,article{padding:14px}.metrics{gap:6px}.metrics article{padding:10px}b{font-size:19px}small{font-size:11px}i{display:block}main{margin-top:18px}nav{gap:6px}select,button{padding:10px}h1{font-size:26px}}
-</style>
-<header><strong><svg width="36" height="30" viewBox="0 0 36 30" fill="#b5a5ff"><path d="M0 1l11 4 7 13L25 5 36 1 18 30Z"/><path fill="#67ebca" d="M14 0h8l-4 9Z"/></svg>VALKYRIE</strong><em>● Local sandbox</em></header>
-<main><div class="row"><div><small>OPERATIONS &nbsp; / &nbsp; SANDBOX 01</small><h1>Incident lab</h1></div>
+<link rel="stylesheet" href="style.css">
+<body>
+
+<header><strong><svg width="36" height="30" viewBox="0 0 36 30" fill="#b5a5ff"><path d="M0 1l11 4 7 13L25 5 36 1 18 30Z"/><path fill="#67ebca" d="M14 0h8l-4 9Z"/></svg>VALKYRIE</strong><div class="row"><small id="model">Simulation</small><em id="mode">● Offline lab</em></div></header>
+<main>
+<div class="row"><div><small>OPERATIONS &nbsp; / &nbsp; SANDBOX 01</small><h1>Incident lab</h1></div>
 <nav><select id="scenario" aria-label="Failure scenario"></select><button class="primary" id="launch">Run incident</button></nav></div>
+<p id="notice" role="status" hidden></p>
 <div class="metrics" id="metrics"></div>
 <div class="grid"><section><div class="row"><h2>Checkout latency</h2><small>SIMULATED · 5s / SAMPLE</small></div>
 <svg id="chart" viewBox="0 0 540 184" role="img" aria-label="Simulated checkout latency in milliseconds"></svg>
 <div class="row"><small>−4 min</small><small>Target &lt; 350 ms</small><small>Now</small></div>
 <hr><div class="row"><h2>Service signals</h2><small>Current sample</small></div><div id="signals"></div></section>
 <section><div class="row"><h2>Investigation</h2><span class="tag" id="status"></span></div><hr><div id="trace" aria-live="polite"></div></section></div>
-<section id="review"></section>
+<section id="review">
+<div class="row"><h2 id="headline">Recovery preview</h2><small id="scenarioLabel"></small></div>
+<p id="summary"></p>
+<div id="decision" hidden>
+<label><input type="checkbox" id="drift"> Triple traffic after approval to test rollback</label>
+<nav style="justify-content:start"><button class="primary" id="yes">Approve recovery</button><button id="no">Decline</button></nav>
+</div>
+<details hidden id="comparison"><summary>Compare all recovery trials</summary><div id="trials"></div></details>
+</section>
 <section style="margin-top:16px"><div class="row"><h2>Run history</h2><button id="exportLog">Export JSON ↓</button></div><div id="history"></div></section>
-<p>All workloads and recovery actions are simulated. No cloud resources are connected.</p></main>
+<p>All workloads and recovery actions are simulated. No actions affect real infrastructure.</p></main>
 <script src="engine.js"></script>
-<script>
-const el=id=>document.getElementById(id);
-let run,records=[];
-try{records=JSON.parse(localStorage.getItem('valkyrie-v1')||'[]')}catch{}
-el('scenario').innerHTML=[...faults,'Compound failure'].map((f,i)=>'<option value="'+i+'">'+f+'</option>').join('');
-function chart(){
- const points=Array.from({length:49},(_,n)=>{
-   let state=normal;
-   if(run&&n>=22)state=n>=38?run.state:run.original;
-   if(n===37&&run?.status==='Rolled back')return run.verification.ms;
-   if(n===48)return observe(state).ms;
-   return observe({...state,requests:state.requests*(1+.035*Math.sin(n*3.8)+.03*Math.cos(n*1.7))}).ms;
- });
- const max=Math.max(400,...points)*1.08,y=v=>170-155*v/max;
- const line=points.map((v,n)=>(50+n*10)+','+y(v)).join(' ');
- el('chart').innerHTML='<defs><linearGradient id="shade" x2="0" y2="1"><stop stop-color="#ab94ff" stop-opacity=".4"/><stop offset="1" stop-color="#ab94ff" stop-opacity="0"/></linearGradient></defs>'+
- [0,.5,1].map(f=>'<path stroke="#2c3242" d="M50 '+y(f*max)+'h480"/><text x="0" fill="#99a7c2" y="'+(y(f*max)+4)+'" font-size="12">'+Math.round(f*max)+'</text>').join('')+
- '<path d="M50 170 L'+line+' L530 170Z" fill="url(#shade)"/><path stroke="#ff9279" stroke-dasharray="5 5" d="M50 '+y(350)+'h480"/><polyline fill="none" stroke="#b39aff" stroke-width="2.5" points="'+line+'"/><circle cx="530" cy="'+y(points.at(-1))+'" r="4" fill="#cdbfff"/>';
-}
-function render(){
- const state=run?.state||normal,m=observe(state),p=run?.proposal,c=p?.choice;
- const pending=run?.status==='Review';
- el('launch').disabled=el('scenario').disabled=pending;
- el('status').textContent=run?.status||'Ready';
- el('metrics').innerHTML=[['Latency',m.ms,'ms',m.ms>=350],['Error rate',m.error,'%',m.error>=1],['Traffic',state.requests,'req/s',false]].map(([k,v,u,w])=>'<article><small>'+k+'</small><b class="'+(w?'warn':'')+'">'+v+' <i>'+u+'</i></b></article>').join('');
- chart();
- el('signals').innerHTML=signals.map((s,k)=>{
- const v=Math.round(m.features[k]*100),w=v>[85,85,0,30][k];
- return '<div class="row" style="margin-top:15px"><small style="width:100px">'+s+'</small><div style="flex:1;background:#262d3f;border-radius:9px"><div style="height:6px;border-radius:9px;width:'+Math.min(100,v)+'%;background:'+(w?'#ff9079':'#64e6c1')+'"></div></div><small style="width:38px;text-align:right">'+v+'%</small></div>'}).join('');
- const entries=run?[['Observer',p.before.ms+' ms latency · '+p.before.error+'% failed requests.'],['Classifier','Likely cause · '+faults[p.hypothesis]+'. Five nearest synthetic samples used.'],['Planner','Tested four actions at current traffic and 10% above it.'],['Approval gate',c?c.action+'.':'No single action met both targets. Escalate for review.']]:[['Observer','Checkout is healthy. Select a scenario and run an incident to start an investigation.']];
- if(run&&!pending&&c)entries.push(['Decision',run.status+(run.verification?' · Verification sample measured '+run.verification.ms+' ms.':' · No action applied.')]);
- el('trace').innerHTML=entries.map(([a,b])=>'<div><span>'+a+'</span>'+b+'</div>').join('');
- el('review').innerHTML=!run?'<h2>Recovery preview</h2><p>Compare four recovery actions here before approving a change.</p>':
- '<h2>'+(pending?c.action:run.status)+'</h2><p>'+(pending?'Projected latency drops from '+p.before.ms+' to '+c.after.ms+' ms. The stress test predicts '+c.stress.ms+' ms.':({'Recovered':'Verified both targets.','Rolled back':'Verification failed. Original degraded state restored.','Declined':'The simulated service remains degraded.','Escalated':'No safe single action found.'})[run.status]+' Run another scenario to start fresh.')+'</p>'+
- (pending?'<label><input type="checkbox" id="drift"> Triple traffic after approval to test rollback</label><nav style="justify-content:start"><button class="primary" id="yes">Approve recovery</button><button id="no">Decline</button></nav>':'')+
- '<details><summary>Compare all recovery trials</summary>'+p.trials.map(t=>'<div class="row">'+t.action+'<small class="'+(t.pass?'good':'warn')+'">'+t.stress.ms+' ms · '+t.stress.error+'% errors at +10% · '+(t.pass?'Pass':'Fail')+'</small></div>').join('')+'</details>';
- if(pending)for(const id of ['yes','no'])el(id).onclick=()=>{run=decide(run,id==='yes',el('drift').checked);save();render()};
- el('history').replaceChildren();
- for(const item of records){
- const row=document.createElement('div');row.className='row';
- row.textContent=item.time+' · '+item.name+' · '+item.status;
- el('history').append(row);
- }
- if(!records.length)el('history').textContent='No completed runs yet.';
- el('exportLog').disabled=!records.length;
-}
-function save(){
- records=[run,...records].slice(0,30);
- try{localStorage.setItem('valkyrie-v1',JSON.stringify(records))}catch{}
-}
-el('launch').onclick=()=>{
- const i=+el('scenario').value,original=i===4?{...inject(0),loss:.38}:inject(i);
- run={...start(original),original,name:el('scenario').selectedOptions[0].text,time:new Date().toLocaleString()};
- if(run.status==='Escalated')save();
- render();
-};
-el('exportLog').onclick=()=>{
- const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(records,null,2)],{type:'application/json'}));a.download='valkyrie-runs.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
-};
-render();
-</script></html>
+<script src="investigation.js"></script>
+<script src="app.js"></script>
+</body></html>

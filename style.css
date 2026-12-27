@@ -1,0 +1,41 @@
+
+*{box-sizing:border-box}body{margin:0;background:#0b0e14;color:#eef1fa;font:14px system-ui;--green:#64e6c1;--red:#ff9079;--line:#293141;--purple:#afa0ff}
+header,.row,nav{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{border-bottom:1px solid var(--line);padding:18px 5%;background:#10131c}
+strong{letter-spacing:3px;font-size:16px;display:flex;align-items:center;gap:12px}
+main{width:min(1140px,92%);margin:36px auto}h1{font-size:32px;letter-spacing:-1.2px;margin:4px 0}h2{font-size:16px;margin:0}p{line-height:1.6;color:#a8b3c9;margin:6px 0 14px}
+small,em{font:12px monospace;color:#a0adc5}em{color:var(--green)}button,select{border-radius:8px;padding:11px 15px;background:#1a2030;border:1px solid #374055;font:600 13px system-ui;color:inherit;cursor:pointer}button:hover,select:hover{border-color:var(--purple)}button.primary{background:#b9abff;color:#141126;border-color:transparent}button.primary:hover{background:#cec4ff}button:disabled,select:disabled{opacity:.45;cursor:default}
+section,article{background:#121721;border:1px solid var(--line);border-radius:14px;padding:21px;min-width:0}
+.grid,.metrics{display:grid;grid-template-columns:1.55fr 1fr;gap:16px;margin:16px 0}.metrics{grid-template-columns:repeat(3,1fr);margin-top:24px}
+b{display:block;margin-top:8px;font-size:27px;font-weight:550;letter-spacing:-.7px}i{color:#a0adc5;font:13px monospace}.warn{color:var(--red)}.good{color:var(--green)}.tag{font:12px monospace;background:#211f3b;color:#c5baff;padding:7px 11px;border-radius:6px}
+#chart{width:100%;display:block;margin:14px 0}hr{border:none;border-top:1px solid var(--line);margin:18px 0}
+#trace div{border-left:1px solid #494562;padding:0 0 18px 18px;position:relative;margin-left:5px;color:#abb6cc;line-height:1.5;font-size:13px}
+#trace div:before{content:'';width:8px;height:8px;position:absolute;left:-5px;top:5px;border-radius:50%;background:var(--purple);box-shadow:0 0 0 4px #24243a}
+#trace div:last-child{padding-bottom:0;border-color:transparent}#trace span{display:block;color:#ebebfa;font-weight:600;margin-bottom:3px}
+label{display:block;color:#bcc6d9;font-size:13px;margin:18px 0}input{accent-color:var(--purple)}
+summary{cursor:pointer;color:#c6bcff;margin-top:16px}#history div,details div{border-top:1px solid var(--line);padding:12px 0;margin-top:9px;font-size:13px}
+#review{background:linear-gradient(120deg,#201e35,#15192a);border-color:#3c385b}
+@media(max-width:750px){.grid{grid-template-columns:1fr}section,article{padding:14px}.metrics{gap:6px}.metrics article{padding:10px}b{font-size:19px}small{font-size:11px}i{display:block}main{margin-top:18px}nav{gap:6px}select,button{padding:10px}h1{font-size:26px}}
+body{background:radial-gradient(ellipse 75% 580px at 20% -180px,#272247,transparent),#0b0e14}
+header{background:#0f121be6}
+main{margin:28px auto 48px}
+section,article{box-shadow:0 6px 18px #0001}
+.metrics article{position:relative;overflow:hidden}
+.metrics svg{position:absolute;right:6%;bottom:22%;width:40%;max-width:145px;height:46%}
+#notice{background:#221f34;color:#d8d1ff;padding:12px 16px;border-radius:8px}
+#trace div{overflow-wrap:anywhere}
+#history{margin-top:12px;color:#b5c1d6}
+#history button{font:13px system-ui;padding:7px 12px}
+#status[data-state="Recovered"]{background:#12302e;color:#6ce8ca}
+#status[data-state="Escalated"],#status[data-state="Rolled back"]{background:#3a211f;color:#ffa28d}
+#review p:last-of-type{margin-bottom:0}
+#review:has(#decision:not([hidden])){border-color:#8873dd}
+#scenarioLabel{color:#cec3ff}
+#scenario{max-width:100%}
+#signals>div{margin-top:15px}
+#signals .meter{flex:1;background:#262d3f;border-radius:9px}
+.meter span{display:block;border-radius:9px;height:6px}
+#trials>div:first-child,#trials{border-top:0;margin:0;padding-top:0}
+button:focus-visible, select:focus-visible,summary:focus-visible{outline:2px solid var(--green);outline-offset:3px}
+@media(max-width:850px){.metrics svg{display:none}}
+@media(max-width:440px){nav{width:100%}#scenario{flex:1;min-width:0;width:145px}#launch{padding-inline:10px}header{padding:13px 4%}header #model{display:none}.row{gap:8px}.metrics{margin-top:18px}}

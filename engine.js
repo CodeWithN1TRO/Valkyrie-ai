@@ -60,4 +60,4 @@ function decide(run,approve,drift=false){
   return {...run,verification,state:healthy(verification)?next:run.state,
     status:healthy(verification)?'Recovered':'Rolled back'};
 }
-if(typeof module!=='undefined')module.exports={normal,inject,observe,plan,start,decide,healthy};
+if(typeof module!=='undefined')module.exports={actions,faults,signals,apply,normal,inject,observe,plan,start,decide,healthy};

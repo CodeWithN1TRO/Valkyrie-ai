@@ -1,1 +1,5 @@
 VALKYRIE.html
+.valkyrie/
+.env
+node_modules/
+__pycache__/

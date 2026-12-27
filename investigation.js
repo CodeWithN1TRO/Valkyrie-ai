@@ -1,0 +1,97 @@
+'use strict';
+
+// Both policies have the same read-only tool surface. The model can order the
+// investigation. It cannot write state, approve an action or supply code.
+const engine = typeof module === 'undefined'
+  ? { inject, decide, actions, faults, signals, observe, plan, apply, healthy }
+  : require('./engine.js');
+
+function investigate(state, history = []) {
+  const proposal = engine.plan(state);
+  if (!proposal) throw Error('Healthy workload');
+  const { before, hypothesis, trials, choice } = proposal;
+  const outliers = before.features.flatMap((value, i) =>
+    value > [.85, .85, 0, .30][i] ? [i] : []);
+  const similar = history.filter(r => r.status === 'Recovered'
+    && r.proposal.hypothesis === hypothesis);
+  const memory = similar.length
+    ? similar.length + ' similar recoveries. Last verified fix: ' +
+      similar[0].proposal.choice.action + '.'
+    : 'No verified recovery for this diagnosis yet.';
+  const probes = {
+    signals: outliers.map(i => engine.signals[i] + ' at ' +
+      Math.round(before.features[i] * 100) + '%').join(' · ') || 'No isolated signal.',
+    history: memory,
+    stress: trials.filter(t => t.pass).length + ' of 4 changes passed at both loads.',
+  };
+  const trace = [
+    ['Observer', before.ms + ' ms latency · ' + before.error + '% errors.'],
+    ['Diagnosis', engine.faults[hypothesis] + ' is the closest match among 84 synthetic samples.']
+  ];
+  // Traverse only affected dependencies, then verify every candidate.
+  for (const i of outliers) {
+    const target = ['workers', 'database', 'payments', 'cache'][i];
+    const detail = [
+      state.requests + ' req/s across ' + state.replicas + ' replicas.',
+      state.pool + ' connection slots available.',
+      Math.round(state.loss * 100) + '% of payment attempts failed.',
+      Math.round(state.miss * 100) + '% of reads reached the database.'
+    ][i];
+    trace.push(['Inspect ' + target, detail]);
+  }
+  trace.push(['Incident memory', memory], ['Simulator', probes.stress],
+    ['Policy', choice ? 'Operator approval required.' :
+      'No single action satisfies both limits. Escalated to an operator.']);
+  return {trace, probes, proposal};
+}
+
+// The caller supplies a local model transport so protocol tests can run offline.
+async function consult(proposal, probes, ask) {
+  const messages = [
+    {role: 'system', content: 'Investigate a simulated checkout incident. Return one JSON object per turn. First request evidence with {"tool":"signals"}, {"tool":"history"}, or {"tool":"stress"}. Each tool is read-only, one use each. After checking signals and stress, return {"tool":"report","action":0,"summary":"brief explanation"}. action is the numeric index of a passing change, or -1 to escalate. Never invent evidence.'},
+    {role: 'user', content: JSON.stringify({ms:proposal.before.ms, errorPct:proposal.before.error,
+      actions:engine.actions, limits:'latency < 350 ms and errors < 1% at both loads'})}
+  ];
+  const used = new Set();
+  for (let turn = 0; turn < 4; turn++) {
+    const response = await ask(messages);
+    const {tool, action, summary} = response;
+    if (tool === 'report') {
+      if (!used.has('signals') || !used.has('stress') ||
+          !Number.isInteger(action) || action < -1 || action > 3 ||
+          typeof summary !== 'string' || !summary.trim() || summary.length > 600)
+        throw Error('Malformed or incomplete report');
+      if (action !== -1 && !proposal.trials[action]?.pass) throw Error('Failed trial');
+      return {tools:[...used], action, summary:summary.trim()};
+    }
+    if (!['signals','stress','history'].includes(tool) || used.has(tool))
+      throw Error('Invalid tool');
+    used.add(tool);
+    const result = tool === 'stress' ? proposal.trials : probes[tool];
+    messages.push({role:'assistant', content:JSON.stringify({tool})},
+      {role:'user', content:JSON.stringify({tool, result})});
+  }
+  throw Error('Investigation limit');
+}
+
+function newIncident(index, history = []) {
+  const original = index === 4 ? {...engine.inject(0),loss:.38} : engine.inject(index);
+  const {proposal,trace,probes} = investigate(original,history);
+  return {
+    id:crypto.randomUUID(), time:new Date().toISOString(),
+    name:engine.faults[index] || 'Compound failure', original, state:{...original},
+    proposal, trace, probes, status:proposal.choice ? 'Review' : 'Escalated'
+  };
+}
+
+function resolveIncident(run, approve, drift) {
+  const result = engine.decide(run, approve, drift);
+  const message = !approve ? 'Operator declined the plan. No change applied.'
+    : result.status === 'Recovered' ? 'Verification passed at ' + result.verification.ms + ' ms.'
+    : 'Observed ' + result.verification.ms + ' ms. Restored the degraded snapshot.';
+  result.trace = [...run.trace,[approve ? 'Verification' : 'Decision',message]];
+  result.closedAt = new Date().toISOString();
+  return result;
+}
+
+if (typeof module !== 'undefined') module.exports = {newIncident,resolveIncident,consult};

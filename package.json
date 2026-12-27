@@ -1,0 +1,11 @@
+{
+  "name": "valkyrie-ai",
+  "version": "0.2.0",
+  "private": true,
+  "engines": {"node": ">=24"},
+  "scripts": {
+    "start": "node server.js",
+    "build": "python build.py",
+    "test": "node test.js && node --test server.test.js && python build.py && node ui-test.js"
+  }
+}
