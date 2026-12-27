@@ -78,3 +78,18 @@ test('an adversarially broad query cannot add unsupported faults to the model co
   assert.deepEqual(payment.sources.map(d=>d.id),['PY-01']);
   assert.ok(evidence(newIncident(4).proposal,'payment and worker overlap').sources.some(s=>s.id==='PY-02'));
 });
+
+test('operator search resolves document IDs and common incident descriptions',()=>{
+  const queries=[
+    [0,'checkout overload','WK-01'], [0,'traffic after scaling','WK-02'],
+    [1,'connection limit','DB-01'], [1,'read amplification','DB-02'],
+    [2,'payment outage','PY-01'], [4,'worker and payment overlap','PY-02'],
+    [3,'cache policy','CA-01'], [0,'release criteria','CO-01'],
+    [4,'multiple faults','CO-02'], [1,'rollback after traffic spike','CO-03']
+  ];
+  for (const [scenario,query,id] of queries) {
+    const {features}=newIncident(scenario).proposal.before;
+    assert.equal(search(query,features)[0].id,id,query);
+    assert.deepEqual(search(id.toLowerCase(),features).map(d=>d.id),[id]);
+  }
+});

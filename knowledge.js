@@ -37,12 +37,32 @@ const knowledge = (() => {
   function tokenize(text) {
     return text.toLowerCase().match(/[a-z0-9]+/g)?.filter(t=>t.length>2) || [];
   }
-  const corpus = docs.map(d=>tokenize([d.service,d.title,d.title,d.text].join(' ')));
-  const avgLength = corpus.reduce((n,d)=>n+d.length,0)/corpus.length;
+  // Aliases are search hints for human operators. They never alter graph
+  // eligibility for a model citation.
+  const aliases={
+    'WK-01':'checkout overload cpu capacity replicas',
+    'WK-02':'scale autoscaling throughput',
+    'DB-01':'database connections exhausted timeout',
+    'DB-02':'database queries reads',
+    'PY-01':'payment loss payments outage declined failover',
+    'PY-02':'simultaneous saturation payment',
+    'CA-01':'stale cache invalidation misses',
+    'CO-01':'slo threshold targets approval',
+    'CO-02':'multiple faults multi incident simultaneous failures',
+    'CO-03':'undo failed recovery restore'
+  };
+  const index = docs.map(d=>tokenize([d.service,d.title,d.title,d.text].join(' ')));
+  const operatorIndex = index.map((terms,i)=>terms.concat(tokenize(aliases[docs[i].id])));
 
   // BM25 plus a small graph prior. For explicit searches, never return a
   // zero-overlap document solely because it belongs to an affected service.
   function search(query, features, limit=4) {
+    const exact=docs.find(d=>d.id===query.trim().toUpperCase());
+    return exact ? [exact] : rank(query,features,limit,operatorIndex);
+  }
+
+  function rank(query,features,limit,corpus) {
+    const avgLength=corpus.reduce((n,d)=>n+d.length,0)/corpus.length;
     const {direct,affected}=impact(features);
     const terms=[...new Set(tokenize(query.slice(0,200)))];
     const idf=terms.map(t=>Math.log((docs.length+1)/(corpus.filter(d=>d.includes(t)).length+.5)));
@@ -71,7 +91,7 @@ const knowledge = (() => {
       if (doc.id==='DB-02') return direct.includes('database') || direct.includes('cache');
       return direct.includes(doc.service);
     };
-    const matches=query.trim() ? search(query,features,docs.length).filter(relevant) : [];
+    const matches=query.trim() ? rank(query,features,docs.length,index).filter(relevant) : [];
     const ordered=[...primary,...matches];
     const sources=[...new Map(ordered.map(d=>[d.id,d])).values()].slice(0,4);
     return {direct,affected,sources};
